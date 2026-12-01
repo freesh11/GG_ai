@@ -16,6 +16,16 @@ struct CharacterListView: View {
     @State private var pendingURLs: [URL] = []
     @State private var showPhotos = false
     @State private var photoItem: PhotosPickerItem? = nil
+    @State private var search = ""
+    @State private var shareItem: ShareItem? = nil
+
+    private var shownCharacters: [CharacterCard] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return store.sortedCharacters }
+        return store.sortedCharacters.filter {
+            $0.name.localizedCaseInsensitiveContains(q) || $0.tags.contains { $0.localizedCaseInsensitiveContains(q) }
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -29,7 +39,7 @@ struct CharacterListView: View {
                     }
                     .glassRow()
                 }
-                ForEach(store.sortedCharacters) { card in
+                ForEach(shownCharacters) { card in
                     NavigationLink(value: card.id) {
                         row(card)
                     }
@@ -37,6 +47,23 @@ struct CharacterListView: View {
                     .swipeActions {
                         Button(role: .destructive) { pendingDelete = card } label: { Label("Delete", systemImage: "trash") }
                         Button { editing = card } label: { Label("Edit", systemImage: "pencil") }.tint(.gray)
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { store.togglePin(card.id) } label: {
+                            Label(card.pinned ? "Unpin" : "Pin", systemImage: card.pinned ? "pin.slash" : "pin")
+                        }
+                        .tint(Theme.scarlet)
+                    }
+                    .contextMenu {
+                        Button { store.togglePin(card.id) } label: {
+                            Label(card.pinned ? "Unpin" : "Pin to top", systemImage: card.pinned ? "pin.slash" : "pin")
+                        }
+                        Button { editing = card } label: { Label("Edit", systemImage: "pencil") }
+                        Button { store.duplicate(card.id) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                        Button {
+                            shareItem = ShareItem.file(named: "\(card.name).json", data: CardImporter.exportJSON(card))
+                        } label: { Label("Export card (JSON)", systemImage: "square.and.arrow.up") }
+                        Button(role: .destructive) { pendingDelete = card } label: { Label("Delete", systemImage: "trash") }
                     }
                 }
             }
@@ -56,6 +83,10 @@ struct CharacterListView: View {
             .spaceBackground()
             .glassNavBar()
             .navigationTitle("Chats")
+            .searchable(text: $search, prompt: "Search characters")
+            .sheet(item: $shareItem) { item in
+                ShareSheet(items: [item.url]).presentationDetents([.medium, .large])
+            }
             .navigationDestination(for: UUID.self) { id in
                 ChatView(characterID: id, store: store, models: models)
             }
@@ -117,7 +148,12 @@ struct CharacterListView: View {
                 .overlay(Circle().stroke(Theme.accentGradient, lineWidth: 2))
                 .shadow(color: Theme.scarlet.opacity(0.45), radius: 8)
             VStack(alignment: .leading, spacing: 3) {
-                Text(card.name).font(.headline)
+                HStack(spacing: 4) {
+                    Text(card.name).font(.headline)
+                    if card.pinned {
+                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Theme.scarlet)
+                    }
+                }
                 Text(preview(card))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

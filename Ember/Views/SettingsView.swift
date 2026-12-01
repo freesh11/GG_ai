@@ -51,6 +51,13 @@ struct SettingsView: View {
                         }
                     }
                     Toggle("Keep characters true to their card", isOn: $store.settings.generation.characterAnchor)
+                    Picker("Chat text size", selection: $store.settings.generation.chatTextSize) {
+                        Text("Small").tag(0)
+                        Text("Default").tag(1)
+                        Text("Large").tag(2)
+                        Text("Extra large").tag(3)
+                    }
+                    Toggle("Buzz when a reply arrives", isOn: $store.settings.generation.hapticOnReply)
                     Button("Add style") {
                         var p = StylePreset.chai
                         p.id = UUID()

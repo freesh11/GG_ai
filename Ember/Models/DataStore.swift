@@ -153,6 +153,27 @@ final class DataStore: ObservableObject {
     func lastActivity(_ id: UUID) -> Date { chats[id]?.updatedAt ?? character(id)?.createdAt ?? .distantPast }
 
     var sortedCharacters: [CharacterCard] {
-        characters.sorted { lastActivity($0.id) > lastActivity($1.id) }
+        characters.sorted {
+            if $0.pinned != $1.pinned { return $0.pinned }
+            return lastActivity($0.id) > lastActivity($1.id)
+        }
+    }
+
+    func togglePin(_ id: UUID) {
+        guard var c = character(id) else { return }
+        c.pinned.toggle()
+        upsert(c)
+    }
+
+    /// Copies a character (without the chat), including the avatar.
+    func duplicate(_ id: UUID) {
+        guard var c = character(id) else { return }
+        let oldID = c.id
+        c.id = UUID()
+        c.name += " (copy)"
+        c.pinned = false
+        c.createdAt = Date()
+        upsert(c)
+        if let data = try? Data(contentsOf: avatarURL(oldID)) { setAvatar(data, for: c.id) }
     }
 }

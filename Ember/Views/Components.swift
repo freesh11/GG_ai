@@ -80,3 +80,36 @@ struct MultilineField: View {
 extension Int64 {
     var gbString: String { String(format: "%.1f GB", Double(self) / 1_073_741_824) }
 }
+
+/// A file to hand to the iOS share sheet.
+struct ShareItem: Identifiable {
+    let id = UUID()
+    let url: URL
+
+    /// Writes data to a temporary file with a friendly name, ready to share.
+    static func file(named name: String, data: Data) -> ShareItem? {
+        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(separator: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe)
+        do { try data.write(to: url, options: .atomic) } catch { return nil }
+        return ShareItem(url: url)
+    }
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+extension GenerationSettings {
+    var chatDynamicType: DynamicTypeSize {
+        switch chatTextSize {
+        case 0: return .medium
+        case 2: return .xLarge
+        case 3: return .xxxLarge
+        default: return .large
+        }
+    }
+}

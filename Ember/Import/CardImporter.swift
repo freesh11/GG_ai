@@ -129,4 +129,21 @@ enum CardImporter {
         }
         return card
     }
+
+    /// Writes the character as a SillyTavern v2 JSON card (works in Chub, SillyTavern and this app).
+    static func exportJSON(_ card: CharacterCard) -> Data {
+        let book: [String: Any] = ["entries": card.lorebook.map { e in
+            ["keys": e.keys, "content": e.content, "enabled": e.enabled, "constant": e.constant] as [String: Any]
+        }]
+        var data: [String: Any] = [
+            "name": card.name, "description": card.description, "personality": card.personality,
+            "scenario": card.scenario, "first_mes": card.firstMessage, "mes_example": card.exampleMessages,
+            "alternate_greetings": card.alternateGreetings, "system_prompt": card.systemPrompt,
+            "post_history_instructions": card.postHistoryInstructions, "creator_notes": card.creatorNotes,
+            "tags": card.tags,
+        ]
+        if !card.lorebook.isEmpty { data["character_book"] = book }
+        let root: [String: Any] = ["spec": "chara_card_v2", "spec_version": "2.0", "data": data]
+        return (try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+    }
 }

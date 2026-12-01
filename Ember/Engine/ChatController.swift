@@ -11,6 +11,8 @@ final class ChatController: ObservableObject {
     @Published var status: String? = nil
     @Published var errorMessage: String? = nil
     @Published var lastSpeed: Double? = nil
+    /// True while the model is writing a suggested message for you (not a reply).
+    @Published var isSuggesting = false
 
     let characterID: UUID
     private let store: DataStore
@@ -118,6 +120,66 @@ final class ChatController: ObservableObject {
         loaded = nil
     }
 
+    // MARK: Suggest a reply
+
+    /// Has the model write your next message (what you say or do), and hands it back to put in the text box.
+    func suggestReply(_ deliver: @escaping (String) -> Void) {
+        guard !isGenerating, let card = store.character(characterID) else { return }
+        let cancel = CancelToken()
+        cancelToken = cancel
+        isGenerating = true
+        isSuggesting = true
+        errorMessage = nil
+        Task {
+            defer {
+                self.isGenerating = false
+                self.isSuggesting = false
+                self.status = nil
+            }
+            do {
+                try await ensureModel()
+                status = nil
+                let chat = store.chat(for: card)
+                let settings = store.settings
+                let preset = settings.preset(chat.presetID ?? card.presetID)
+                let engine = LlamaEngine.shared
+                let kind = engine.templateKind(override: settings.generation.templateOverride)
+                let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
+                                            chatNote: chat.authorsNote, kind: kind, anchorCharacter: false)
+                let sent = await fitHistory(chat.messages, builder: builder, prefill: "",
+                                            maxTokens: 120, settings: settings.generation)
+                var msgs = builder.messages(history: sent, includeNote: false)
+                let ask = builder.macros("Now write {{user}}'s next message in this roleplay, in first person as {{user}} (not {{char}}): what {{user}} says, and any actions in *asterisks*. Keep it short, 1–2 sentences, and fitting the scene. Write only {{user}}'s message, nothing else.")
+                if kind == .chatml || kind == .llama3 {
+                    msgs.append(PromptMessage(role: "system", content: ask))
+                } else if msgs.last?.role == "user" {
+                    msgs[msgs.count - 1].content += "\n\n[" + ask + "]"
+                } else {
+                    msgs.append(PromptMessage(role: "user", content: "[" + ask + "]"))
+                }
+                var params = GenParams()
+                params.maxTokens = 100
+                params.temperature = preset.temperature
+                params.minP = settings.generation.minP
+                params.topP = settings.generation.topP
+                params.topK = settings.generation.topK
+                params.repeatPenalty = settings.generation.repeatPenalty
+                params.repeatLastN = settings.generation.repeatLastN
+                params.stopStrings = ["\n\(card.name):", "\n\n"] + builder.autoStops.filter { !$0.contains(settings.persona.name) }
+                let result = try await engine.generate(messages: msgs, templateOverride: settings.generation.templateOverride,
+                                                       prefill: "", params: params, cancel: cancel) { _ in }
+                var text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                for prefix in ["\(settings.persona.name):", "{{user}}:"] where text.hasPrefix(prefix) {
+                    text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+                }
+                text = TextUtil.trimIncomplete(text)
+                if !text.isEmpty { deliver(text) }
+            } catch {
+                if UIApplication.shared.applicationState == .active { errorMessage = error.localizedDescription }
+            }
+        }
+    }
+
     // MARK: Generation
 
     private func run(_ mode: Mode) {
@@ -126,9 +188,11 @@ final class ChatController: ObservableObject {
         cancelToken = cancel
         isGenerating = true
         errorMessage = nil
+        UIApplication.shared.isIdleTimerDisabled = true // keep the screen on while it writes
 
         Task {
             defer {
+                UIApplication.shared.isIdleTimerDisabled = false
                 self.isGenerating = false
                 self.status = nil
                 self.streamingText = nil
@@ -254,6 +318,9 @@ final class ChatController: ObservableObject {
                     }
                 }
                 store.updateChat(chat)
+                if !interrupted && settings.generation.hapticOnReply {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
             } catch {
                 if UIApplication.shared.applicationState != .active || cancel.wasInterrupted {
                     // Failed while the app was away (GPU paused). Try again when it's back.

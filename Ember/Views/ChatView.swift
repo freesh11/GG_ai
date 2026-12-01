@@ -12,6 +12,7 @@ struct ChatView: View {
     @State private var showNote = false
     @State private var showEditor = false
     @State private var confirmReset = false
+    @State private var shareItem: ShareItem? = nil
     @FocusState private var inputFocused: Bool
 
     init(characterID: UUID, store: DataStore, models: ModelManager) {
@@ -57,7 +58,9 @@ struct ChatView: View {
                                            onReroll: { controller.reroll() },
                                            onContinue: { controller.continueLast() },
                                            onEdit: { editingMessage = msg },
-                                           onDelete: { delete(msg) })
+                                           onDelete: { delete(msg) },
+                                           onRewind: { rewind(to: msg, regenerate: false) },
+                                           onRegenerateFromHere: { rewind(to: msg, regenerate: true) })
                                 // Your messages slide up; replies fade in where the typing bubble was.
                                 .transition(msg.role == .user
                                             ? AnyTransition.asymmetric(insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity),
@@ -76,6 +79,7 @@ struct ChatView: View {
                     .padding(.top, 12)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .dynamicTypeSize(store.settings.generation.chatDynamicType)
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: chat.messages.count)
                 .onChange(of: chat.messages.count) { _, _ in scrollDown(proxy) }
                 .onChange(of: controller.streamingText) { _, _ in scrollDown(proxy, animated: false) }
@@ -131,6 +135,9 @@ struct ChatView: View {
         .sheet(isPresented: $showEditor) {
             CharacterEditorView(card: card).environmentObject(store)
         }
+        .sheet(item: $shareItem) { item in
+            ShareSheet(items: [item.url]).presentationDetents([.medium, .large])
+        }
         .confirmationDialog("Start a new chat with \(card.name)?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Clear this chat", role: .destructive) { store.resetChat(for: card) }
         }
@@ -159,7 +166,21 @@ struct ChatView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Message", text: $input, axis: .vertical)
+            if !controller.isGenerating {
+                Button {
+                    controller.suggestReply { suggestion in
+                        input = suggestion
+                        inputFocused = true
+                    }
+                } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 20))
+                        .frame(width: 30, height: 34)
+                        .foregroundStyle(Theme.accentGradient)
+                }
+                .accessibilityLabel("Suggest my reply")
+            }
+            TextField(controller.isSuggesting ? "Writing a suggestion…" : "Message", text: $input, axis: .vertical)
                 .lineLimit(1...6)
                 .focused($inputFocused)
                 .padding(.horizontal, 14)
@@ -203,6 +224,7 @@ struct ChatView: View {
             }
             Button { showNote = true } label: { Label("Author's note", systemImage: "note.text") }
             Button { showEditor = true } label: { Label("Edit character", systemImage: "person.text.rectangle") }
+            Button { shareChat(card: card, chat: chat) } label: { Label("Share chat as text", systemImage: "square.and.arrow.up") }
             Divider()
             Button(role: .destructive) { confirmReset = true } label: { Label("New chat", systemImage: "arrow.counterclockwise") }
         } label: { Image(systemName: "ellipsis.circle") }
@@ -233,6 +255,29 @@ struct ChatView: View {
         controller.prewarm()
     }
 
+    /// Deletes everything after a message. For your own message, can also get a fresh reply to it.
+    private func rewind(to msg: ChatMessage, regenerate: Bool) {
+        guard var c = chat, let i = c.messages.firstIndex(where: { $0.id == msg.id }) else { return }
+        if i + 1 < c.messages.count { c.messages.removeSubrange((i + 1)...) }
+        store.updateChat(c)
+        if regenerate && msg.role == .user {
+            controller.send("")
+        } else {
+            controller.prewarm()
+        }
+    }
+
+    private func shareChat(card: CharacterCard, chat: Chat) {
+        let text = chat.messages.map { m -> String in
+            let who = m.role == .user ? persona : card.name
+            let body = m.text
+                .replacingOccurrences(of: "{{user}}", with: persona, options: .caseInsensitive)
+                .replacingOccurrences(of: "{{char}}", with: card.name, options: .caseInsensitive)
+            return "\(who): \(body)"
+        }.joined(separator: "\n\n")
+        shareItem = ShareItem.file(named: "Chat with \(card.name).txt", data: Data(text.utf8))
+    }
+
     private func delete(_ msg: ChatMessage) {
         guard var c = chat else { return }
         c.messages.removeAll { $0.id == msg.id }
@@ -252,6 +297,8 @@ struct MessageRow: View {
     var onContinue: () -> Void
     var onEdit: () -> Void
     var onDelete: () -> Void
+    var onRewind: () -> Void = {}
+    var onRegenerateFromHere: () -> Void = {}
 
     private var displayText: String {
         message.text
@@ -307,7 +354,15 @@ struct MessageRow: View {
             Button(action: onReroll) { Label("Reroll", systemImage: "arrow.clockwise") }
             Button(action: onContinue) { Label("Continue this reply", systemImage: "text.append") }
         }
+        if !isLast && !busy {
+            if message.role == .user {
+                Button(action: onRegenerateFromHere) { Label("Regenerate from here", systemImage: "arrow.uturn.backward.circle") }
+            }
+            Button(role: .destructive, action: onRewind) { Label("Delete everything after this", systemImage: "scissors") }
+        }
         Button(role: .destructive, action: onDelete) { Label("Delete", systemImage: "trash") }
+        Divider()
+        Text(message.date.formatted(date: .abbreviated, time: .shortened))
     }
 }
 

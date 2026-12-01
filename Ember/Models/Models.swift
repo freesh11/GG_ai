@@ -39,6 +39,7 @@ struct CharacterCard: Codable, Identifiable, Hashable {
     var lorebook: [LoreEntry] = []
     var presetID: UUID? = nil
     var createdAt = Date()
+    var pinned = false
 
     init(name: String = "New Character") { self.name = name }
 
@@ -59,6 +60,7 @@ struct CharacterCard: Codable, Identifiable, Hashable {
         lorebook = try c.decodeIfPresent([LoreEntry].self, forKey: .lorebook) ?? []
         presetID = try c.decodeIfPresent(UUID.self, forKey: .presetID)
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     }
 
     /// All greetings, first one first.
@@ -206,6 +208,10 @@ struct GenerationSettings: Codable, Hashable {
     var compactCache = true
     /// Remind the model who the character is right before every reply.
     var characterAnchor = true
+    /// Chat text size: 0 small, 1 default, 2 large, 3 extra large.
+    var chatTextSize = 1
+    /// Light buzz when a reply arrives.
+    var hapticOnReply = true
 
     init() {}
 
@@ -228,6 +234,8 @@ struct GenerationSettings: Codable, Hashable {
         streamText = try c.decodeIfPresent(Bool.self, forKey: .streamText) ?? d.streamText
         compactCache = try c.decodeIfPresent(Bool.self, forKey: .compactCache) ?? d.compactCache
         characterAnchor = try c.decodeIfPresent(Bool.self, forKey: .characterAnchor) ?? d.characterAnchor
+        chatTextSize = try c.decodeIfPresent(Int.self, forKey: .chatTextSize) ?? d.chatTextSize
+        hapticOnReply = try c.decodeIfPresent(Bool.self, forKey: .hapticOnReply) ?? d.hapticOnReply
     }
 }
 
