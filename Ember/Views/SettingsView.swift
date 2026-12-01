@@ -99,6 +99,7 @@ struct SettingsView: View {
                         ForEach(templates, id: \.0) { Text($0.1).tag($0.0) }
                     }
                     Toggle("Use GPU (Metal)", isOn: $store.settings.generation.useGPU)
+                    Toggle("Fast compact memory (8-bit cache)", isOn: $store.settings.generation.compactCache)
                     Toggle("Show text while it's written", isOn: $store.settings.generation.streamText)
                 } header: { Text("Model") } footer: {
                     Text("Bigger context remembers more but uses more memory and gets slower. 4096–8192 is the sweet spot on a phone. If replies show junk like <|eot_id|> or the model talks as you, set the template by hand.")

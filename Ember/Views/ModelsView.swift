@@ -151,6 +151,7 @@ struct ModelsView: View {
         store.settings.selectedModelFile = name
         store.settings.generation.templateOverride =
             ModelManager.suggestions.first(where: { $0.file == name })?.template ?? ""
+        ChatController.preload(store: store, models: models)
     }
 
     private func importPicked() {

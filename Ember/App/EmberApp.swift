@@ -22,6 +22,7 @@ struct EmberApp: App {
 
 struct RootView: View {
     @EnvironmentObject var store: DataStore
+    @EnvironmentObject var models: ModelManager
     @Environment(\.scenePhase) private var scenePhase
     @State private var unlocked = false
     @State private var tab = 0
@@ -52,6 +53,10 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { unlocked = false }
+        }
+        .task(id: showChats) {
+            // Start loading the model as soon as the chats open, so the first reply doesn't wait for it.
+            if showChats { ChatController.preload(store: store, models: models) }
         }
         .onChange(of: store.settings.unlockCode) { _, _ in
             // The code can only be changed from inside the chats, so stay unlocked while editing it.

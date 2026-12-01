@@ -89,7 +89,7 @@ final class LlamaEngine: @unchecked Sendable {
 
     // MARK: Loading
 
-    func load(path: String, contextSize: Int, useGPU: Bool, threads: Int) async throws {
+    func load(path: String, contextSize: Int, useGPU: Bool, threads: Int, compactCache: Bool = true) async throws {
         try await onQueue {
             self.unloadLocked()
             if !LlamaEngine.backendReady {
@@ -108,6 +108,13 @@ final class LlamaEngine: @unchecked Sendable {
             let t = threads > 0 ? threads : max(1, min(6, ProcessInfo.processInfo.activeProcessorCount - 2))
             cp.n_threads = Int32(t)
             cp.n_threads_batch = Int32(t)
+            // Flash attention lets Metal read the chat faster; an 8-bit KV cache halves its memory
+            // and bandwidth with no noticeable quality loss.
+            cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO
+            if compactCache {
+                cp.type_k = GGML_TYPE_Q8_0
+                cp.type_v = GGML_TYPE_Q8_0
+            }
             guard let c = llama_init_from_model(m, cp) else {
                 llama_model_free(m)
                 throw EngineError.contextFailed
@@ -238,6 +245,54 @@ final class LlamaEngine: @unchecked Sendable {
         return result ?? nil
     }
 
+    /// Makes the KV cache hold `tokens`, re-reading only the part that changed since last time.
+    /// Returns false if cancelled. Call on the queue.
+    private func evalPrompt(_ tokens: [llama_token], needLogits: Bool, cancel: CancelToken?) throws -> Bool {
+        guard let ctx else { throw EngineError.noModel }
+        var common = 0
+        let limit = min(cachedTokens.count, tokens.count)
+        while common < limit && cachedTokens[common] == tokens[common] { common += 1 }
+        if common >= tokens.count {
+            if !needLogits && cachedTokens.count == tokens.count { return true } // already read
+            common = tokens.count - 1 // re-read the last token to get fresh logits
+        }
+        let mem = llama_get_memory(ctx)
+        if !llama_memory_seq_rm(mem, 0, llama_pos(common), -1) {
+            llama_memory_clear(mem, true)
+            common = 0
+        }
+        cachedTokens = Array(tokens.prefix(common))
+
+        let nBatch = Int(llama_n_batch(ctx))
+        var i = common
+        while i < tokens.count {
+            if cancel?.isCancelled == true { return false }
+            llama_batch_ext_clear(batch)
+            let end = min(i + nBatch, tokens.count)
+            for j in i..<end { batchAdd(tokens[j], pos: j, logits: j == tokens.count - 1) }
+            let r = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)
+            if r != 0 {
+                llama_memory_clear(mem, true)
+                cachedTokens = []
+                throw EngineError.decodeFailed(r)
+            }
+            cachedTokens.append(contentsOf: tokens[i..<end])
+            i = end
+        }
+        return true
+    }
+
+    /// Reads a chat into the model ahead of time (no reply), so the next message only has to read what's new.
+    func prefill(messages: [PromptMessage], templateOverride: String?) async throws {
+        try await onQueue {
+            guard let ctx = self.ctx,
+                  let text = self.applyTemplate(messages, addAssistant: false, override: templateOverride) else { return }
+            let tokens = self.tokenize(text, addSpecial: true)
+            guard !tokens.isEmpty, tokens.count + 8 < Int(llama_n_ctx(ctx)) else { return }
+            _ = try self.evalPrompt(tokens, needLogits: false, cancel: nil)
+        }
+    }
+
     // MARK: Generation
 
     /// Generates a reply. `update` receives the visible text so far (on the engine queue).
@@ -257,38 +312,11 @@ final class LlamaEngine: @unchecked Sendable {
             let nCtx = Int(llama_n_ctx(ctx))
             if tokens.count + 8 >= nCtx { throw EngineError.promptTooLong(tokens.count, nCtx) }
 
-            // Reuse the part of the KV cache that matches the new prompt.
-            var common = 0
-            let limit = min(self.cachedTokens.count, tokens.count)
-            while common < limit && self.cachedTokens[common] == tokens[common] { common += 1 }
-            if common >= tokens.count { common = tokens.count - 1 } // must re-read at least one token for fresh logits
+            if !(try self.evalPrompt(tokens, needLogits: true, cancel: cancel)) {
+                return GenResult(text: "", reason: cancel.wasInterrupted ? .interrupted : .cancelled,
+                                 tokens: 0, tokensPerSecond: 0)
+            }
             let mem = llama_get_memory(ctx)
-            if !llama_memory_seq_rm(mem, 0, llama_pos(common), -1) {
-                llama_memory_clear(mem, true)
-                common = 0
-            }
-            self.cachedTokens = Array(tokens.prefix(common))
-
-            // Read the rest of the prompt in batches.
-            let nBatch = Int(llama_n_batch(ctx))
-            var i = common
-            while i < tokens.count {
-                if cancel.isCancelled {
-                    return GenResult(text: "", reason: cancel.wasInterrupted ? .interrupted : .cancelled,
-                                     tokens: 0, tokensPerSecond: 0)
-                }
-                llama_batch_ext_clear(self.batch)
-                let end = min(i + nBatch, tokens.count)
-                for j in i..<end { self.batchAdd(tokens[j], pos: j, logits: j == tokens.count - 1) }
-                let r = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, self.batch)
-                if r != 0 {
-                    llama_memory_clear(mem, true)
-                    self.cachedTokens = []
-                    throw EngineError.decodeFailed(r)
-                }
-                self.cachedTokens.append(contentsOf: tokens[i..<end])
-                i = end
-            }
 
             // Build the sampler chain.
             let chain = llama_sampler_chain_init(llama_sampler_chain_default_params())!

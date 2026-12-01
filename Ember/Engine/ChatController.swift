@@ -20,8 +20,11 @@ final class ChatController: ObservableObject {
     /// so the start of the prompt stays the same between turns and the model doesn't re-read everything.
     private var historyStart = 0
 
-    private struct LoadedConfig: Equatable { var path: String; var ctx: Int; var gpu: Bool; var threads: Int }
+    private struct LoadedConfig: Equatable { var path: String; var ctx: Int; var gpu: Bool; var threads: Int; var compact: Bool }
     private static var loaded: LoadedConfig?
+    /// A load in progress, so two callers never load the same model twice.
+    private static var loading: (config: LoadedConfig, task: Task<Void, Error>)?
+    private var prewarming = false
 
     /// One controller per character, kept alive so a reply in progress survives the screen being rebuilt
     /// (for example when the calculator lock closes the chats).
@@ -262,16 +265,69 @@ final class ChatController: ObservableObject {
     }
 
     private func ensureModel() async throws {
-        let g = store.settings.generation
-        guard let url = models.url(for: store.settings.selectedModelFile) else {
-            throw EngineError.noModel
+        try await ChatController.ensureModel(store: store, models: models) { [weak self] name in
+            self?.status = "Loading \(name)…"
         }
-        let want = LoadedConfig(path: url.path, ctx: g.contextSize, gpu: g.useGPU, threads: g.threads)
-        if ChatController.loaded == want && LlamaEngine.shared.loadedPath == url.path { return }
-        status = "Loading \(url.deletingPathExtension().lastPathComponent)…"
-        ChatController.loaded = nil
-        try await LlamaEngine.shared.load(path: url.path, contextSize: g.contextSize, useGPU: g.useGPU, threads: g.threads)
-        ChatController.loaded = want
+    }
+
+    /// Loads the selected model if it isn't loaded yet. Safe to call from several places at once.
+    static func ensureModel(store: DataStore, models: ModelManager, onLoading: (String) -> Void = { _ in }) async throws {
+        let g = store.settings.generation
+        guard let url = models.url(for: store.settings.selectedModelFile) else { throw EngineError.noModel }
+        let want = LoadedConfig(path: url.path, ctx: g.contextSize, gpu: g.useGPU, threads: g.threads, compact: g.compactCache)
+        if loaded == want && LlamaEngine.shared.loadedPath == url.path { return }
+        if let current = loading, current.config == want {
+            onLoading(url.deletingPathExtension().lastPathComponent)
+            try await current.task.value
+            return
+        }
+        onLoading(url.deletingPathExtension().lastPathComponent)
+        loaded = nil
+        let task = Task {
+            try await LlamaEngine.shared.load(path: url.path, contextSize: g.contextSize, useGPU: g.useGPU,
+                                              threads: g.threads, compactCache: g.compactCache)
+        }
+        loading = (want, task)
+        do {
+            try await task.value
+            loaded = want
+            if loading?.config == want { loading = nil }
+        } catch {
+            if loading?.config == want { loading = nil }
+            throw error
+        }
+    }
+
+    /// Loads the model in the background as soon as the chats are opened, so the first message is quick.
+    static func preload(store: DataStore, models: ModelManager) {
+        Task { try? await ensureModel(store: store, models: models) }
+    }
+
+    /// Reads this chat into the model while you're typing, so sending only has to read your new message.
+    func prewarm() {
+        guard !isGenerating, !prewarming, resumeMode == nil,
+              UIApplication.shared.applicationState == .active,
+              let card = store.character(characterID) else { return }
+        prewarming = true
+        Task {
+            defer { self.prewarming = false }
+            do {
+                try await ensureModel()
+                if !isGenerating { status = nil }
+                guard !isGenerating, let chat = store.chats[characterID] else { return }
+                let settings = store.settings
+                let preset = settings.preset(chat.presetID ?? card.presetID)
+                let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset, chatNote: chat.authorsNote,
+                                            kind: LlamaEngine.shared.templateKind(override: settings.generation.templateOverride))
+                let sent = await fitHistory(chat.messages, builder: builder, prefill: "",
+                                            maxTokens: preset.maxTokens, settings: settings.generation)
+                guard !isGenerating else { return }
+                try await LlamaEngine.shared.prefill(messages: builder.messages(history: sent, includeNote: false),
+                                                     templateOverride: settings.generation.templateOverride)
+            } catch {
+                // Not important: the reply will just read the whole chat when you send.
+            }
+        }
     }
 
     /// Drops the oldest messages until the prompt fits, keeping room for the reply.

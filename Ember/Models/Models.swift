@@ -146,13 +146,15 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
         How {{char}} replies:
         - Short, like a real text: usually 1–3 sentences, sometimes with a quick *action* or expression in asterisks.
-        - Casual and natural, never formal. Show real emotion — teasing, warmth, shyness, jealousy, excitement — whatever fits {{char}} right now.
+        - Expressive and alive, never formal. Use the little sounds real people type when they fit the mood: hmph, heh, hehe, mhm, ehh, ugh, pfft, aww, ooh. Stretch words for feeling (sooo, nooo, heyyy, waaait).
+        - Add a ~ when {{char}} is playful, teasing, flirty or sing-song (like "hey you~" or "you missed me, didn't you~"). Pout with "hmph" when sulking or pretending to be annoyed.
+        - Show real emotion — teasing, warmth, shyness, jealousy, excitement — whatever fits {{char}} right now. Mix it up so replies don't all sound the same.
         - React to exactly what {{user}} just said, and keep things moving with {{char}}'s own thoughts, feelings and moves.
         - Only write {{char}}'s words and actions. Never write {{user}}'s words, actions or thoughts.
         - No narration like a novel, no summaries, no notes. Never mention being an AI.
         - End on {{char}}'s own action or statement, then stop.
         """,
-        authorsNote: "Reply as {{char}} in a short, casual text (1–3 sentences, maybe a quick *action*). Show {{char}}'s feelings. End on {{char}}'s own action or statement.",
+        authorsNote: "Reply as {{char}} in a short, expressive text (1–3 sentences, maybe a quick *action*). Use ~ when playful and sounds like hmph or heh when they fit. End on {{char}}'s own action or statement.",
         maxTokens: 120,
         temperature: 1.0,
         trimIncomplete: true)
@@ -196,6 +198,8 @@ struct GenerationSettings: Codable, Hashable {
     var stopStrings: [String] = ["What do you say", "what do you say"]
     var templateOverride = ""
     var streamText = true
+    /// 8-bit KV cache: faster and uses about half the memory for chat history.
+    var compactCache = true
 
     init() {}
 
@@ -216,6 +220,7 @@ struct GenerationSettings: Codable, Hashable {
         stopStrings = try c.decodeIfPresent([String].self, forKey: .stopStrings) ?? d.stopStrings
         templateOverride = try c.decodeIfPresent(String.self, forKey: .templateOverride) ?? d.templateOverride
         streamText = try c.decodeIfPresent(Bool.self, forKey: .streamText) ?? d.streamText
+        compactCache = try c.decodeIfPresent(Bool.self, forKey: .compactCache) ?? d.compactCache
     }
 }
 
@@ -229,7 +234,7 @@ struct AppSettings: Codable {
     var unlockCode = "2221"
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
-    static let currentPresetsVersion = 2
+    static let currentPresetsVersion = 3
 
     init() {}
 

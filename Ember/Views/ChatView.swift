@@ -37,6 +37,7 @@ struct ChatView: View {
         .onAppear {
             // Creates the chat (with the greeting) the first time it's opened.
             if let card { _ = store.chat(for: card) }
+            controller.prewarm()
         }
     }
 
@@ -72,7 +73,9 @@ struct ChatView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: chat.messages.count) { _, _ in scrollDown(proxy) }
                 .onChange(of: controller.streamingText) { _, _ in scrollDown(proxy, animated: false) }
-                .onChange(of: inputFocused) { _, focused in if focused { scrollDown(proxy) } }
+                .onChange(of: inputFocused) { _, focused in
+                    if focused { scrollDown(proxy); controller.prewarm() }
+                }
                 .onAppear { scrollDown(proxy, animated: false) }
             }
 
@@ -215,12 +218,14 @@ struct ChatView: View {
         guard next >= 0 else { return }
         c.messages[i].selected = next
         store.updateChat(c)
+        controller.prewarm()
     }
 
     private func delete(_ msg: ChatMessage) {
         guard var c = chat else { return }
         c.messages.removeAll { $0.id == msg.id }
         store.updateChat(c)
+        controller.prewarm()
     }
 }
 

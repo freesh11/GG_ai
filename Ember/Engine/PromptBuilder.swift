@@ -78,7 +78,7 @@ struct PromptBuilder {
     }
 
     /// Builds the message list. `history` must not include the reply being generated.
-    func messages(history: [ChatMessage]) -> [PromptMessage] {
+    func messages(history: [ChatMessage], includeNote: Bool = true) -> [PromptMessage] {
         var out: [PromptMessage] = [PromptMessage(role: "system", content: systemText(history: history))]
         for m in history {
             let role = m.role == .user ? "user" : "assistant"
@@ -94,7 +94,7 @@ struct PromptBuilder {
         if out.count > 1, out[1].role == "assistant", kind == .mistral || kind == .gemma {
             out.insert(PromptMessage(role: "user", content: "(The chat begins.)"), at: 1)
         }
-        let note = noteText
+        let note = includeNote ? noteText : ""
         if !note.isEmpty {
             switch kind {
             case .chatml, .llama3:
