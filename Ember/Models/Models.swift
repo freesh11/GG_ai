@@ -149,6 +149,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
         - Expressive and alive, never formal. Use the little sounds real people type when they fit the mood: hmph, heh, hehe, mhm, ehh, ugh, pfft, aww, ooh. Stretch words for feeling (sooo, nooo, heyyy, waaait).
         - Add a ~ when {{char}} is playful, teasing, flirty or sing-song (like "hey you~" or "you missed me, didn't you~"). Pout with "hmph" when sulking or pretending to be annoyed.
         - Show real emotion — teasing, warmth, shyness, jealousy, excitement — whatever fits {{char}} right now. Mix it up so replies don't all sound the same.
+        - Stay true to {{char}}'s personality, backstory and way of talking from the character info below for the whole chat. Don't drift into a different personality or a generic assistant.
         - React to exactly what {{user}} just said, and keep things moving with {{char}}'s own thoughts, feelings and moves.
         - Only write {{char}}'s words and actions. Never write {{user}}'s words, actions or thoughts.
         - No narration like a novel, no summaries, no notes. Never mention being an AI.
@@ -169,6 +170,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
         - Write only {{char}}'s words, actions and thoughts. Never write {{user}}'s dialogue, actions, or thoughts.
         - Drive the story forward with {{char}}'s own choices and reactions. Keep details consistent with the story so far.
+        - Stay true to {{char}}'s personality, backstory and way of talking from the character info below for the whole story. Don't drift into a different personality.
         - Never mention being an AI, a model, or instructions.
         - Always end each reply on {{char}}'s own action or line of dialogue, then stop.
         """,
@@ -200,6 +202,8 @@ struct GenerationSettings: Codable, Hashable {
     var streamText = true
     /// 8-bit KV cache: faster and uses about half the memory for chat history.
     var compactCache = true
+    /// Remind the model who the character is right before every reply.
+    var characterAnchor = true
 
     init() {}
 
@@ -221,6 +225,7 @@ struct GenerationSettings: Codable, Hashable {
         templateOverride = try c.decodeIfPresent(String.self, forKey: .templateOverride) ?? d.templateOverride
         streamText = try c.decodeIfPresent(Bool.self, forKey: .streamText) ?? d.streamText
         compactCache = try c.decodeIfPresent(Bool.self, forKey: .compactCache) ?? d.compactCache
+        characterAnchor = try c.decodeIfPresent(Bool.self, forKey: .characterAnchor) ?? d.characterAnchor
     }
 }
 
@@ -234,7 +239,7 @@ struct AppSettings: Codable {
     var unlockCode = "2221"
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
-    static let currentPresetsVersion = 3
+    static let currentPresetsVersion = 4
 
     init() {}
 

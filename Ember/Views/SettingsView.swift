@@ -50,6 +50,7 @@ struct SettingsView: View {
                             store.settings.defaultPresetID = store.settings.presets[0].id
                         }
                     }
+                    Toggle("Keep characters true to their card", isOn: $store.settings.generation.characterAnchor)
                     Button("Add style") {
                         var p = StylePreset.chai
                         p.id = UUID()

@@ -147,7 +147,8 @@ final class ChatController: ObservableObject {
                 let engine = LlamaEngine.shared
                 let kind = engine.templateKind(override: settings.generation.templateOverride)
                 let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
-                                            chatNote: chat.authorsNote, kind: kind)
+                                            chatNote: chat.authorsNote, kind: kind,
+                                            anchorCharacter: settings.generation.characterAnchor)
 
                 // Work out which messages go in, and where the reply lands.
                 var history = chat.messages

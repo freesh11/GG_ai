@@ -7,6 +7,8 @@ struct PromptBuilder {
     let preset: StylePreset
     let chatNote: String
     let kind: TemplateKind
+    /// Repeats the character's core identity right before every reply, so long chats don't drift.
+    var anchorCharacter: Bool = true
 
     func macros(_ text: String) -> String {
         var t = text
@@ -70,8 +72,28 @@ struct PromptBuilder {
         }.map(\.content)
     }
 
+    /// Short reminder of who the character is, taken from their card (personality, or the start of the description).
+    var characterAnchor: String {
+        var core = card.personality.trimmingCharacters(in: .whitespacesAndNewlines)
+        if core.isEmpty { core = PromptBuilder.leadingSentences(card.description, maxChars: 320) }
+        guard !core.isEmpty else { return "" }
+        return "Stay true to who {{char}} is from the start, no matter how long the chat goes: \(core)"
+    }
+
+    static func leadingSentences(_ text: String, maxChars: Int) -> String {
+        let flat = text.replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard flat.count > maxChars else { return flat }
+        let cut = String(flat.prefix(maxChars))
+        if let end = cut.lastIndex(where: { ".!?".contains($0) }), cut.distance(from: cut.startIndex, to: end) > maxChars / 3 {
+            return String(cut[...end])
+        }
+        return cut + "…"
+    }
+
     var noteText: String {
-        let pieces = [preset.authorsNote, card.postHistoryInstructions, chatNote]
+        let pieces = [anchorCharacter ? characterAnchor : "", preset.authorsNote, card.postHistoryInstructions, chatNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return macros(pieces.joined(separator: "\n"))
