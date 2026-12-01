@@ -27,6 +27,7 @@ struct SpaceBackground: View {
             RadialGradient(colors: [Theme.violet.opacity(0.25), .clear], center: UnitPoint(x: 0.05, y: 0.75),
                            startRadius: 0, endRadius: 420)
             StarfieldView()
+            ShootingStarsView()
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -69,31 +70,65 @@ struct StarfieldView: View {
                     ctx.opacity = twinkle
                     ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color))
                 }
-                drawShootingStar(ctx: &ctx, size: size, t: t)
             }
         }
     }
+}
 
-    private func drawShootingStar(ctx: inout GraphicsContext, size: CGSize, t: Double) {
-        let cycle = 6.5
-        let n = Int(t / cycle)
-        let k = t - Double(n) * cycle
-        let duration = 0.9
-        guard k < duration else { return }
-        var rng = SeededRandom(seed: UInt64(n) &* 2654435761 &+ 11)
-        let start = CGPoint(x: size.width * (0.2 + rng.next() * 0.8), y: size.height * rng.next() * 0.45)
-        let angle = Double.pi * (0.72 + rng.next() * 0.12) // heading down-left
-        let travel = Double(size.width) * 0.55
-        let progress = k / duration
-        let head = CGPoint(x: start.x + cos(angle) * travel * progress, y: start.y + sin(angle) * travel * progress)
-        let tailLen = 90.0
-        let tail = CGPoint(x: head.x - cos(angle) * tailLen, y: head.y - sin(angle) * tailLen)
-        var path = Path()
-        path.move(to: tail)
-        path.addLine(to: head)
-        ctx.opacity = sin(progress * .pi)
-        ctx.stroke(path, with: .linearGradient(Gradient(colors: [.clear, .white]), startPoint: tail, endPoint: head),
-                   style: StrokeStyle(lineWidth: 2, lineCap: .round))
+/// Nyxforge's shooting stars: two streaks (accent every 7.3 s, white every 11.9 s), each a 0.85 s ease-in
+/// flight across 55% of the width at a 0.7 slope, fading in over the first 15% and out over the last 40%.
+/// Drawn at full frame rate on their own so the starfield can stay at 30 fps.
+struct ShootingStarsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { timeline in
+            Canvas { ctx, size in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                for index in 0..<2 {
+                    let cycle = index == 0 ? 7.3 : 11.9
+                    let k = t.truncatingRemainder(dividingBy: cycle)
+                    guard k < 0.85 else { continue }
+                    let p = k / 0.85
+                    let travel = size.width * 0.55
+                    let start = CGPoint(x: size.width * (0.62 + 0.3 * CGFloat(index)), y: size.height * (0.08 + 0.22 * CGFloat(index)))
+                    let e = ShootingStarsView.easeIn(p)
+                    let pos = CGPoint(x: start.x - travel * e, y: start.y + travel * 0.7 * e)
+                    let color = index == 0 ? Theme.scarlet : Color.white
+                    var c = ctx
+                    c.opacity = ShootingStarsView.opacity(p)
+                    c.translateBy(x: pos.x, y: pos.y)
+                    c.rotate(by: .radians(-atan2(0.7, 1))) // the head leads along the path
+                    // White head on the left, the colour at 70% just behind it, fading to nothing.
+                    c.fill(Path(roundedRect: CGRect(x: -75, y: -1.5, width: 150, height: 3), cornerRadius: 1.5),
+                           with: .linearGradient(Gradient(stops: [.init(color: .white, location: 0),
+                                                                  .init(color: color.opacity(0.7), location: 0.12),
+                                                                  .init(color: color.opacity(0), location: 1)]),
+                                                 startPoint: CGPoint(x: -75, y: 0), endPoint: CGPoint(x: 75, y: 0)))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Opacity keyframes 0 → 1 → 1 → 0 at 0, 0.15, 0.6, 1 (linear between them).
+    static func opacity(_ p: Double) -> Double {
+        if p < 0.15 { return p / 0.15 }
+        if p < 0.6 { return 1 }
+        return max(0, (1 - p) / 0.4)
+    }
+
+    /// Core Animation's ease-in curve, cubic-bezier(0.42, 0, 1, 1).
+    static func easeIn(_ x: Double) -> Double {
+        // Solve bezierX(t) = x for t, then return bezierY(t).
+        func bx(_ t: Double) -> Double { 3 * (1 - t) * (1 - t) * t * 0.42 + 3 * (1 - t) * t * t + t * t * t }
+        func by(_ t: Double) -> Double { 3 * (1 - t) * t * t + t * t * t }
+        var lo = 0.0, hi = 1.0, t = x
+        for _ in 0..<30 {
+            t = (lo + hi) / 2
+            if bx(t) < x { lo = t } else { hi = t }
+        }
+        return by(t)
     }
 }
 
