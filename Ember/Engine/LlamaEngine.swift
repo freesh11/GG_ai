@@ -38,7 +38,13 @@ struct GenParams {
     var seed: UInt32 = UInt32.random(in: 0..<UInt32.max)
 }
 
-enum FinishReason { case endOfTurn, stopString, maxTokens, contextFull, cancelled }
+enum FinishReason {
+    case endOfTurn, stopString, maxTokens, contextFull, cancelled
+    /// Stopped because the app left the screen (iOS pauses GPU work), so it can be resumed.
+    case interrupted
+    /// The GPU refused work mid-reply (usually because the app went to the background).
+    case decodeError
+}
 
 struct GenResult {
     var text: String
@@ -51,8 +57,12 @@ struct GenResult {
 final class CancelToken: @unchecked Sendable {
     private let lock = NSLock()
     private var flag = false
+    private var interruptedFlag = false
     var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+    var wasInterrupted: Bool { lock.lock(); defer { lock.unlock() }; return interruptedFlag }
     func cancel() { lock.lock(); flag = true; lock.unlock() }
+    /// Stop because the app is leaving the screen; the reply will be resumed later.
+    func interrupt() { lock.lock(); flag = true; interruptedFlag = true; lock.unlock() }
 }
 
 /// Wraps the llama.cpp C API. All llama calls run on one serial queue.
@@ -263,7 +273,10 @@ final class LlamaEngine: @unchecked Sendable {
             let nBatch = Int(llama_n_batch(ctx))
             var i = common
             while i < tokens.count {
-                if cancel.isCancelled { return GenResult(text: "", reason: .cancelled, tokens: 0, tokensPerSecond: 0) }
+                if cancel.isCancelled {
+                    return GenResult(text: "", reason: cancel.wasInterrupted ? .interrupted : .cancelled,
+                                     tokens: 0, tokensPerSecond: 0)
+                }
                 llama_batch_ext_clear(self.batch)
                 let end = min(i + nBatch, tokens.count)
                 for j in i..<end { self.batchAdd(tokens[j], pos: j, logits: j == tokens.count - 1) }
@@ -315,7 +328,7 @@ final class LlamaEngine: @unchecked Sendable {
             let start = Date()
 
             while produced < params.maxTokens {
-                if cancel.isCancelled { reason = .cancelled; break }
+                if cancel.isCancelled { reason = cancel.wasInterrupted ? .interrupted : .cancelled; break }
                 if pos >= nCtx - 1 { reason = .contextFull; break }
                 let tok = llama_sampler_sample(chain, ctx, -1)
                 if llama_vocab_is_eog(vocab, tok) { reason = .endOfTurn; break }
@@ -330,7 +343,13 @@ final class LlamaEngine: @unchecked Sendable {
                 llama_batch_ext_clear(self.batch)
                 self.batchAdd(tok, pos: pos, logits: true)
                 let r = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, self.batch)
-                if r != 0 { reason = .contextFull; break }
+                if r != 0 {
+                    // Usually iOS refusing GPU work in the background. Start clean next time.
+                    llama_memory_clear(mem, true)
+                    self.cachedTokens = []
+                    reason = r == 1 ? .contextFull : .decodeError
+                    break
+                }
                 self.cachedTokens.append(tok)
                 pos += 1
                 update(prefill + TextUtil.holdBackPartialStop(text, stops: params.stopStrings))

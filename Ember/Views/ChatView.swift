@@ -4,7 +4,7 @@ import UIKit
 struct ChatView: View {
     @EnvironmentObject var store: DataStore
     @EnvironmentObject var models: ModelManager
-    @StateObject private var controller: ChatController
+    @ObservedObject private var controller: ChatController
     let characterID: UUID
 
     @State private var input = ""
@@ -16,7 +16,8 @@ struct ChatView: View {
 
     init(characterID: UUID, store: DataStore, models: ModelManager) {
         self.characterID = characterID
-        _controller = StateObject(wrappedValue: ChatController(characterID: characterID, store: store, models: models))
+        // Shared per character, so a reply in progress keeps going while the chat screen is closed or locked.
+        controller = ChatController.shared(for: characterID, store: store, models: models)
     }
 
     private var card: CharacterCard? { store.character(characterID) }

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Runs generation for one character's chat and writes results into the DataStore.
 @MainActor
@@ -22,12 +23,61 @@ final class ChatController: ObservableObject {
     private struct LoadedConfig: Equatable { var path: String; var ctx: Int; var gpu: Bool; var threads: Int }
     private static var loaded: LoadedConfig?
 
+    /// One controller per character, kept alive so a reply in progress survives the screen being rebuilt
+    /// (for example when the calculator lock closes the chats).
+    private static var controllers: [UUID: ChatController] = [:]
+
+    static func shared(for id: UUID, store: DataStore, models: ModelManager) -> ChatController {
+        if let c = controllers[id] { return c }
+        let c = ChatController(characterID: id, store: store, models: models)
+        controllers[id] = c
+        return c
+    }
+
     enum Mode { case reply, reroll, continueLast }
 
-    init(characterID: UUID, store: DataStore, models: ModelManager) {
+    /// Set when a reply was cut off by leaving the app; it's picked up again when the app is back.
+    private var resumeMode: Mode? = nil
+    private var autoResumes = 0
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var observers: [NSObjectProtocol] = []
+
+    private init(characterID: UUID, store: DataStore, models: ModelManager) {
         self.characterID = characterID
         self.store = store
         self.models = models
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appDidEnterBackground() }
+        })
+        observers.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.resumeIfNeeded() }
+        })
+    }
+
+    // MARK: Leaving and returning to the app
+
+    /// iOS doesn't let apps use the GPU in the background, so stop cleanly and keep what was written.
+    private func appDidEnterBackground() {
+        guard isGenerating else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+            MainActor.assumeIsolated { self?.endBackgroundTask() }
+        }
+        cancelToken?.interrupt()
+    }
+
+    private func endBackgroundTask() {
+        if backgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(backgroundTask)
+            backgroundTask = .invalid
+        }
+    }
+
+    private func resumeIfNeeded() {
+        guard !isGenerating, let mode = resumeMode,
+              UIApplication.shared.applicationState == .active else { return }
+        resumeMode = nil
+        run(mode)
     }
 
     // MARK: Public actions
@@ -55,7 +105,10 @@ final class ChatController: ObservableObject {
         run(.continueLast)
     }
 
-    func stop() { cancelToken?.cancel() }
+    func stop() {
+        resumeMode = nil
+        cancelToken?.cancel()
+    }
 
     static func unloadModel() async {
         await LlamaEngine.shared.unload()
@@ -77,6 +130,11 @@ final class ChatController: ObservableObject {
                 self.status = nil
                 self.streamingText = nil
                 self.streamingTargetID = nil
+                self.endBackgroundTask()
+                // If the reply was cut off and we're already back on screen, carry on right away.
+                if self.resumeMode != nil {
+                    DispatchQueue.main.async { self.resumeIfNeeded() }
+                }
             }
             do {
                 try await ensureModel()
@@ -140,6 +198,19 @@ final class ChatController: ObservableObject {
                 }
                 status = nil
 
+                let interrupted = result.reason == .interrupted || result.reason == .decodeError
+                if result.reason == .decodeError {
+                    // Limit automatic retries so a real GPU fault can't loop forever.
+                    // (Leaving the app on purpose doesn't count.)
+                    autoResumes += 1
+                    if autoResumes > 3 {
+                        autoResumes = 0
+                        errorMessage = "The reply kept getting interrupted. Tap the arrow to try again."
+                        return
+                    }
+                } else if !interrupted {
+                    autoResumes = 0
+                }
                 let trim = preset.trimIncomplete && result.reason == .maxTokens
                 var reply: String
                 if mode == .continueLast {
@@ -149,12 +220,16 @@ final class ChatController: ObservableObject {
                 } else {
                     reply = builder.clean(result.text, trim: trim)
                 }
+                // Keep whatever was written before the interruption, then continue it later.
+                if interrupted {
+                    resumeMode = reply.isEmpty ? mode : .continueLast
+                }
                 if result.tokens > 0 { lastSpeed = result.tokensPerSecond }
 
                 // Re-read the chat in case it changed while generating.
                 chat = store.chat(for: card)
                 if reply.isEmpty {
-                    if result.reason != .cancelled {
+                    if result.reason != .cancelled && !interrupted {
                         errorMessage = "The model returned an empty reply. Try rerolling, or check the chat template in Settings."
                     }
                     return
@@ -176,7 +251,12 @@ final class ChatController: ObservableObject {
                 }
                 store.updateChat(chat)
             } catch {
-                errorMessage = error.localizedDescription
+                if UIApplication.shared.applicationState != .active || cancel.wasInterrupted {
+                    // Failed while the app was away (GPU paused). Try again when it's back.
+                    resumeMode = mode
+                } else {
+                    errorMessage = error.localizedDescription
+                }
             }
         }
     }
