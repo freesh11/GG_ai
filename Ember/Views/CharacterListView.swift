@@ -6,6 +6,7 @@ struct CharacterListView: View {
     @EnvironmentObject var store: DataStore
     @EnvironmentObject var models: ModelManager
     var openModels: () -> Void
+    var lock: () -> Void = {}
 
     @State private var path: [UUID] = []
     @State private var showImporter = false
@@ -55,11 +56,19 @@ struct CharacterListView: View {
                 ChatView(characterID: id, store: store, models: models)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if !store.settings.unlockCode.isEmpty {
+                        Button(action: lock) { Image(systemName: "lock.fill") }
+                            .accessibilityLabel("Lock (back to calculator)")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { showImporter = true } label: { Label("Import card from Files", systemImage: "folder") }
                     Button { showPhotos = true } label: { Label("Import card from Photos", systemImage: "photo") }
                     Button { editing = CharacterCard() } label: { Label("New character", systemImage: "plus") }
                 } label: { Image(systemName: "plus.circle.fill") }
+                }
             }
             .sheet(isPresented: $showImporter, onDismiss: processPicked) {
                 // asCopy: iOS copies the card into the app, so iCloud/Downloads files always open.

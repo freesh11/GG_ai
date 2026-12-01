@@ -4,6 +4,7 @@ A private, on-device roleplay chat app for iPhone. It shows on the home screen a
 
 ## Features
 
+- **Calculator lock.** The app opens as a working calculator. Type the code (default `2221`) and press **=** to open the chats. It locks again when you leave the app, the app switcher only shows the calculator, and you can change or turn off the code in Settings.
 - **Uncensored models, one tap.** The Models tab installs uncensored builds (Lumimaid 8B, Mag-Mell 12B Uncensored, Stheno 8B Abliterated, Hermes 3 3B Abliterated) and configures them.
 - **Runs fully on the phone.** Load any `.gguf` model: download it in the app, import it from Files, or drop it into *Files › On My iPhone › Ember*.
 - **Character cards.** Import PNG (v1/v2/v3 `chara`/`ccv3` chunks) or JSON cards, including greetings, alternate greetings, example messages, system prompt, post-history instructions and lorebooks.

@@ -225,6 +225,8 @@ struct AppSettings: Codable {
     var presets: [StylePreset] = [.chai, .janitor]
     var defaultPresetID: UUID = StylePreset.chaiID
     var selectedModelFile: String? = nil
+    /// Typed on the calculator, then "=", to open the chats. Empty = no calculator.
+    var unlockCode = "2221"
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
     static let currentPresetsVersion = 2
@@ -239,6 +241,7 @@ struct AppSettings: Codable {
         if presets.isEmpty { presets = [.chai, .janitor] }
         defaultPresetID = try c.decodeIfPresent(UUID.self, forKey: .defaultPresetID) ?? StylePreset.chaiID
         selectedModelFile = try c.decodeIfPresent(String.self, forKey: .selectedModelFile)
+        unlockCode = try c.decodeIfPresent(String.self, forKey: .unlockCode) ?? "2221"
         presetsVersion = try c.decodeIfPresent(Int.self, forKey: .presetsVersion) ?? 1
         if presetsVersion < AppSettings.currentPresetsVersion {
             for p in [StylePreset.chai, StylePreset.janitor] {

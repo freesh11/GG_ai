@@ -19,6 +19,17 @@ struct SettingsView: View {
                         .lineLimit(2...6)
                 } header: { Text("You") } footer: { Text("Replaces {{user}} in cards and prompts.") }
 
+                Section {
+                    TextField("Unlock code", text: Binding(
+                        get: { store.settings.unlockCode },
+                        set: { store.settings.unlockCode = String($0.filter(\.isNumber).prefix(9)) }))
+                        .keyboardType(.numberPad)
+                } header: { Text("Calculator lock") } footer: {
+                    Text(store.settings.unlockCode.isEmpty
+                         ? "No code: the app opens straight to your chats."
+                         : "The app opens as a working calculator. Type \(store.settings.unlockCode) and press = to open your chats. It locks again whenever you leave the app, or tap the lock on the Chats screen. Clear the code to turn this off.")
+                }
+
                 Section("Reply styles") {
                     Picker("Default style", selection: $store.settings.defaultPresetID) {
                         ForEach(store.settings.presets) { p in Text(p.name).tag(p.id) }
