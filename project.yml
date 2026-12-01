@@ -11,6 +11,16 @@ settings:
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
 
+packages:
+  # On-device IPA signing (MIT), the same library Feather uses. Pinned by commit.
+  Zsign:
+    url: https://github.com/khcrysalis/Zsign-Package
+    revision: c4ba9da4283031c07efa03bce42c4b8602d22e73
+  # Zip/unzip for IPAs (MIT).
+  Zip:
+    url: https://github.com/marmelroy/Zip
+    exactVersion: 2.1.2
+
 targets:
   Ember:
     type: application
@@ -21,6 +31,9 @@ targets:
       # Downloaded by the GitHub workflow (see .github/workflows/build.yml)
       - framework: Frameworks/llama.xcframework
         embed: true
+      - package: Zsign
+        product: Zsign
+      - package: Zip
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ember.app

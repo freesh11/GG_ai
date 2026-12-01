@@ -122,6 +122,8 @@ struct SettingsView: View {
                     Text("Bigger context remembers more but uses more memory and gets slower. 4096–8192 is the sweet spot on a phone. If replies show junk like <|eot_id|> or the model talks as you, set the template by hand.")
                 }
 
+                UpdateSection()
+
                 Section {
                     Button("Reset sampling to defaults") {
                         let keepCtx = store.settings.generation.contextSize

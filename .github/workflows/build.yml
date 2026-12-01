@@ -41,6 +41,7 @@ jobs:
           xcodebuild -project Ember.xcodeproj -scheme Ember -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build > build.log 2>&1 || {
               echo "::group::Errors"; grep -E "error:" build.log | sort -u | head -80; echo "::endgroup::"
               tail -60 build.log
@@ -75,4 +76,4 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest Calculator.ipa --prerelease \
             --title "Calculator (latest build)" \
-            --notes "Built from ${GITHUB_SHA::7}. Unsigned: sign Calculator.ipa with your certificate, or install with SideStore, AltStore or Sideloadly."
+            --notes "Build ${{ github.run_number }}, from ${GITHUB_SHA::7}. Unsigned: sign Calculator.ipa with your certificate, or install with SideStore, AltStore or Sideloadly."
