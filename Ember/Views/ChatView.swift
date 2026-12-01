@@ -60,7 +60,8 @@ struct ChatView: View {
                                            onEdit: { editingMessage = msg },
                                            onDelete: { delete(msg) },
                                            onRewind: { rewind(to: msg, regenerate: false) },
-                                           onRegenerateFromHere: { rewind(to: msg, regenerate: true) })
+                                           onRegenerateFromHere: { rewind(to: msg, regenerate: true) },
+                                           font: store.settings.appFont)
                                 // Your messages slide up; replies fade in where the typing bubble was.
                                 .transition(msg.role == .user
                                             ? AnyTransition.asymmetric(insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity),
@@ -111,8 +112,8 @@ struct ChatView: View {
                 HStack(spacing: 8) {
                     AvatarView(characterID: card.id, name: card.name, size: 30)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(card.name).font(.subheadline.bold()).lineLimit(1)
-                        Text(subtitle(chat: chat, card: card)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Text(card.name).font(store.settings.appFont.font(.subheadline, bold: true)).lineLimit(1)
+                        Text(subtitle(chat: chat, card: card)).font(store.settings.appFont.font(.caption2)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
@@ -150,7 +151,7 @@ struct ChatView: View {
             AvatarView(characterID: card.id, name: card.name, size: 32)
             VStack(alignment: .leading, spacing: 4) {
                 if let text = controller.streamingText, !text.isEmpty {
-                    Text(RPText.attributed(text, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85)))
+                    Text(RPText.attributed(text, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85), font: store.settings.appFont))
                 } else {
                     TypingDots()
                 }
@@ -182,6 +183,7 @@ struct ChatView: View {
             }
             TextField(controller.isSuggesting ? "Writing a suggestion…" : "Message", text: $input, axis: .vertical)
                 .lineLimit(1...6)
+                .font(store.settings.appFont.font(.body))
                 .focused($inputFocused)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
@@ -299,6 +301,7 @@ struct MessageRow: View {
     var onDelete: () -> Void
     var onRewind: () -> Void = {}
     var onRegenerateFromHere: () -> Void = {}
+    var font: AppFont = .system
 
     private var displayText: String {
         message.text
@@ -310,7 +313,7 @@ struct MessageRow: View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 50)
-                Text(RPText.attributed(displayText, actionColor: .white.opacity(0.8)))
+                Text(RPText.attributed(displayText, actionColor: .white.opacity(0.8), font: font))
                     .foregroundStyle(.white)
                     .padding(12)
                     .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -321,7 +324,7 @@ struct MessageRow: View {
             HStack(alignment: .top, spacing: 8) {
                 AvatarView(characterID: card.id, name: card.name, size: 32)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(RPText.attributed(displayText, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85)))
+                    Text(RPText.attributed(displayText, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85), font: font))
                         .textSelection(.enabled)
                         .padding(12)
                         .glassBubble()

@@ -45,6 +45,22 @@ targets:
         # Shows the app's Documents folder in the Files app, so you can drop .gguf files in.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # Bundled open-source fonts (licenses in Ember/Fonts/Licenses).
+        UIAppFonts:
+          - AdwaitaSans-Bold.ttf
+          - AdwaitaSans-Italic.ttf
+          - AdwaitaSans-Regular.ttf
+          - Fredoka-Bold.ttf
+          - Fredoka-Regular.ttf
+          - Lexend-Bold.ttf
+          - Lexend-Regular.ttf
+          - Nunito-Bold.ttf
+          - Nunito-Italic.ttf
+          - Nunito-Regular.ttf
+          - Outfit-Bold.ttf
+          - Outfit-Regular.ttf
+          - Quicksand-Bold.ttf
+          - Quicksand-Regular.ttf
         UIRequiredDeviceCapabilities:
           - arm64
           - metal

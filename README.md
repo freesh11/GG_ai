@@ -48,6 +48,10 @@ Then on the iPhone:
 - If a model crashes on load, it's too big for the memory iOS gives one app: use an 8B, or a smaller quant (Q3_K_M).
 - 4096–8192 context is the sweet spot on a phone. Bigger context is slower and uses more memory.
 
+## Fonts
+
+Bundled fonts are open source: Adwaita Sans (GNOME, SIL OFL), Nunito, Quicksand, Lexend, Fredoka and Outfit (SIL OFL, via Google Fonts). They're converted to static Regular/Bold/Italic files; licenses are in `Ember/Fonts/Licenses`.
+
 ## Project layout
 
 ```

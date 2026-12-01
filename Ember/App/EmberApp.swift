@@ -63,6 +63,7 @@ struct RootView: View {
                         .tag(2)
                 }
                 .preferredColorScheme(.dark)
+                .font(store.settings.appFont.font(.body))
                 .transition(.blurFade)
                 .zIndex(1)
             } else {
@@ -88,6 +89,7 @@ struct RootView: View {
             models.lastInstalled = nil
             models.useModel(name, store: store, freshInstall: true)
         }
+        .onAppear { store.settings.appFont.applyToNavigationBars() }
         .task(id: showChats) {
             // Start loading the model as soon as the chats open, so the first reply doesn't wait for it.
             if showChats { ChatController.preload(store: store, models: models) }

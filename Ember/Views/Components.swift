@@ -27,7 +27,7 @@ struct AvatarView: View {
 
 /// Renders roleplay text: *actions* in italics and dimmed, everything else normal.
 enum RPText {
-    static func attributed(_ text: String, actionColor: Color) -> AttributedString {
+    static func attributed(_ text: String, actionColor: Color, font: AppFont = .system) -> AttributedString {
         var result = AttributedString()
         var buffer = ""
         var inAction = false
@@ -35,8 +35,9 @@ enum RPText {
         func flush() {
             guard !buffer.isEmpty else { return }
             var part = AttributedString(buffer)
+            part.font = font.font(.body)
             if inAction {
-                part.font = .body.italic()
+                part.font = font.italic(.body)
                 part.foregroundColor = actionColor
             }
             result += part

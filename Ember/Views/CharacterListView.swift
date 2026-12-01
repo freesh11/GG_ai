@@ -149,13 +149,13 @@ struct CharacterListView: View {
                 .shadow(color: Theme.scarlet.opacity(0.45), radius: 8)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(card.name).font(.headline)
+                    Text(card.name).font(store.settings.appFont.font(.headline))
                     if card.pinned {
                         Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Theme.scarlet)
                     }
                 }
                 Text(preview(card))
-                    .font(.subheadline)
+                    .font(store.settings.appFont.font(.subheadline))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }

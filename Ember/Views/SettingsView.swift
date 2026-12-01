@@ -50,6 +50,15 @@ struct SettingsView: View {
                             store.settings.defaultPresetID = store.settings.presets[0].id
                         }
                     }
+                    NavigationLink {
+                        FontPickerView()
+                    } label: {
+                        HStack {
+                            Text("Font")
+                            Spacer()
+                            Text(store.settings.appFont.title).font(store.settings.appFont.font(.body)).foregroundStyle(.secondary)
+                        }
+                    }
                     Toggle("Keep characters true to their card", isOn: $store.settings.generation.characterAnchor)
                     Picker("Chat text size", selection: $store.settings.generation.chatTextSize) {
                         Text("Small").tag(0)
