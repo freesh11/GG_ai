@@ -4,6 +4,7 @@ A private, on-device roleplay chat app for iPhone. It shows on the home screen a
 
 ## Features
 
+- **Uncensored models, one tap.** The Models tab installs uncensored builds (Lumimaid 8B, Mag-Mell 12B Uncensored, Stheno 8B Abliterated, Hermes 3 3B Abliterated) and configures them.
 - **Runs fully on the phone.** Load any `.gguf` model: download it in the app, import it from Files, or drop it into *Files › On My iPhone › Ember*.
 - **Character cards.** Import PNG (v1/v2/v3 `chara`/`ccv3` chunks) or JSON cards, including greetings, alternate greetings, example messages, system prompt, post-history instructions and lorebooks.
 - **Chai-style chat.** Texting-style bubbles, *actions* in italics, swipe left/right through rerolls, edit/delete/continue any message. Sending an empty message makes the character keep talking.
@@ -35,8 +36,8 @@ Then on the iPhone:
 
 ## First run
 
-1. **Models tab:** tap **Get** on a suggested model (Mag-Mell 12B or Stheno 8B are good starts) and keep the app open until it finishes. Tap it to select it.
-2. **Chats tab:** tap **+ › Import card** and pick a PNG or JSON card saved from Chub (save it to Files, not Photos, because Photos can strip the card data).
+1. **Models tab:** tap **Install** on a model (Lumimaid 8B feels closest to Chai) and keep the app open until it finishes. When it's done the app switches to it and sets up Chai-style replies and the right chat template automatically.
+2. **Chats tab:** tap **+ › Import card from Files** and tap a PNG or JSON card saved from Chub. The chat opens right away. **Import card from Photos** also works if the PNG was saved to Photos with its data intact.
 3. Open the chat and say hi. The first message after launching loads the model (10–30 seconds).
 
 ## Tips

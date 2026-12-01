@@ -3,9 +3,10 @@ import Foundation
 /// Reads SillyTavern / Chub / TavernAI character cards (PNG with embedded data, or JSON; spec v1, v2 and v3).
 enum CardImporter {
     enum ImportError: LocalizedError {
-        case noCardData, badJSON, unreadable
+        case noCardData, badJSON, unreadable, plainImage(String)
         var errorDescription: String? {
             switch self {
+            case .plainImage(let kind): return "This is a plain \(kind) image, not a character card. On Chub, use the character's Download button and choose PNG (or JSON), then save it to Files."
             case .noCardData: return "This PNG has no character data in it. Download the card as PNG from Chub (not a screenshot), or use the JSON file."
             case .badJSON: return "This file isn't a character card the app understands."
             case .unreadable: return "Couldn't read the file."
@@ -21,7 +22,14 @@ enum CardImporter {
     static func importFile(at url: URL) throws -> Result {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { throw ImportError.unreadable }
+        if let data = try? Data(contentsOf: url) { return try importData(data) }
+        // Files in iCloud Drive or other providers may need a coordinated read (this downloads them first).
+        var coordError: NSError?
+        var read: Data?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordError) { u in
+            read = try? Data(contentsOf: u)
+        }
+        guard let data = read else { throw ImportError.unreadable }
         return try importData(data)
     }
 
@@ -39,6 +47,9 @@ enum CardImporter {
             }
             throw ImportError.noCardData
         }
+        if data.starts(with: [0xFF, 0xD8]) { throw ImportError.plainImage("JPEG") }
+        if data.count > 12, data[8..<12] == Data("WEBP".utf8) { throw ImportError.plainImage("WEBP") }
+        if data.count > 12, data[4..<8] == Data("ftyp".utf8) { throw ImportError.plainImage("HEIC") }
         return Result(card: try parseJSON(data), avatarPNG: nil)
     }
 

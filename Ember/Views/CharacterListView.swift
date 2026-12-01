@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import PhotosUI
 
 struct CharacterListView: View {
     @EnvironmentObject var store: DataStore
@@ -11,6 +12,9 @@ struct CharacterListView: View {
     @State private var editing: CharacterCard? = nil
     @State private var importError: String? = nil
     @State private var pendingDelete: CharacterCard? = nil
+    @State private var pendingURLs: [URL] = []
+    @State private var showPhotos = false
+    @State private var photoItem: PhotosPickerItem? = nil
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -40,7 +44,8 @@ struct CharacterListView: View {
                     } description: {
                         Text("Import a character card (PNG or JSON from Chub or SillyTavern), or make your own.")
                     } actions: {
-                        Button("Import card") { showImporter = true }.buttonStyle(.borderedProminent)
+                        Button("Import card from Files") { showImporter = true }.buttonStyle(.borderedProminent)
+                        Button("Import card from Photos") { showPhotos = true }
                         Button("Create character") { editing = CharacterCard() }
                     }
                 }
@@ -51,14 +56,31 @@ struct CharacterListView: View {
             }
             .toolbar {
                 Menu {
-                    Button { showImporter = true } label: { Label("Import card (PNG/JSON)", systemImage: "square.and.arrow.down") }
+                    Button { showImporter = true } label: { Label("Import card from Files", systemImage: "folder") }
+                    Button { showPhotos = true } label: { Label("Import card from Photos", systemImage: "photo") }
                     Button { editing = CharacterCard() } label: { Label("New character", systemImage: "plus") }
                 } label: { Image(systemName: "plus.circle.fill") }
             }
-            .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: [.png, .json, .data],
-                          allowsMultipleSelection: true) { result in
-                handleImport(result)
+            .sheet(isPresented: $showImporter, onDismiss: processPicked) {
+                // asCopy: iOS copies the card into the app, so iCloud/Downloads files always open.
+                DocumentPicker(types: [.png, .json, .image, .data], asCopy: true) { urls in
+                    pendingURLs = urls
+                    showImporter = false
+                }
+                .ignoresSafeArea()
+            }
+            .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                photoItem = nil
+                Task {
+                    guard let data = try? await item.loadTransferable(type: Data.self) else {
+                        importError = "Couldn't read that photo."
+                        return
+                    }
+                    let job: () throws -> CardImporter.Result = { try CardImporter.importData(data) }
+                    importCards([("Photo", job)])
+                }
             }
             .sheet(item: $editing) { card in
                 CharacterEditorView(card: card).environmentObject(store)
@@ -98,23 +120,36 @@ struct CharacterListView: View {
         return clean.isEmpty ? (card.description.isEmpty ? "Say hi" : card.description) : clean
     }
 
-    private func handleImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case .failure(let e): importError = e.localizedDescription
-        case .success(let urls):
-            var errors: [String] = []
-            for url in urls {
-                do {
-                    let r = try CardImporter.importFile(at: url)
-                    var card = r.card
-                    card.presetID = nil
-                    store.upsert(card)
-                    if let png = r.avatarPNG { store.setAvatar(png, for: card.id) }
-                } catch {
-                    errors.append("\(url.lastPathComponent): \(error.localizedDescription)")
-                }
+    private func processPicked() {
+        let urls = pendingURLs
+        pendingURLs = []
+        guard !urls.isEmpty else { return }
+        let jobs: [(String, () throws -> CardImporter.Result)] = urls.map { url in
+            (url.lastPathComponent, { try CardImporter.importFile(at: url) })
+        }
+        importCards(jobs)
+    }
+
+    /// Imports cards, then opens the chat if exactly one was added.
+    private func importCards(_ jobs: [(String, () throws -> CardImporter.Result)]) {
+        var errors: [String] = []
+        var added: [UUID] = []
+        for (name, job) in jobs {
+            do {
+                let r = try job()
+                var card = r.card
+                card.presetID = nil
+                store.upsert(card)
+                if let png = r.avatarPNG { store.setAvatar(png, for: card.id) }
+                added.append(card.id)
+            } catch {
+                errors.append(jobs.count > 1 ? "\(name): \(error.localizedDescription)" : error.localizedDescription)
             }
-            if !errors.isEmpty { importError = errors.joined(separator: "\n\n") }
+        }
+        if !errors.isEmpty {
+            importError = errors.joined(separator: "\n\n")
+        } else if added.count == 1 {
+            path = [added[0]]
         }
     }
 }

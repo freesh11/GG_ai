@@ -8,6 +8,7 @@ struct ModelsView: View {
     @State private var customURL = ""
     @State private var importError: String? = nil
     @State private var pendingDelete: ModelFile? = nil
+    @State private var pickedModel: URL? = nil
 
     private var ramGB: Double { Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824 }
 
@@ -21,7 +22,7 @@ struct ModelsView: View {
                     }
                     ForEach(models.files) { f in
                         Button {
-                            store.settings.selectedModelFile = f.name
+                            select(f.name)
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -74,13 +75,15 @@ struct ModelsView: View {
                             if have {
                                 Image(systemName: "checkmark").foregroundStyle(.secondary)
                             } else {
-                                Button("Get") { models.download(urlString: s.url) }
+                                Button("Install") { models.download(urlString: s.url) }
                                     .buttonStyle(.bordered)
                                     .disabled(models.downloadName != nil)
                             }
                         }
                     }
-                } header: { Text("Suggested for roleplay") }
+                } header: { Text("Uncensored roleplay models") } footer: {
+                    Text("Installing a model switches to it and sets up Chai-style replies: short, casual and in character.")
+                }
 
                 Section {
                     TextField("https://huggingface.co/…/resolve/main/model.gguf", text: $customURL)
@@ -104,21 +107,13 @@ struct ModelsView: View {
             }
             .navigationTitle("Models")
             .refreshable { models.refresh() }
-            .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: [UTType(filenameExtension: "gguf") ?? .data, .data],
-                          allowsMultipleSelection: false) { result in
-                if case .success(let urls) = result, let url = urls.first {
-                    guard url.pathExtension.lowercased() == "gguf" else {
-                        importError = "That isn't a .gguf file."
-                        return
-                    }
-                    Task {
-                        do {
-                            try await models.importFile(url)
-                            if store.settings.selectedModelFile == nil { store.settings.selectedModelFile = url.lastPathComponent }
-                        } catch { importError = error.localizedDescription }
-                    }
+            .sheet(isPresented: $showImporter, onDismiss: importPicked) {
+                // asCopy false: models are huge, so read them in place and copy once.
+                DocumentPicker(types: [UTType(filenameExtension: "gguf") ?? .data, .data], asCopy: false) { urls in
+                    pickedModel = urls.first
+                    showImporter = false
                 }
+                .ignoresSafeArea()
             }
             .alert("Couldn't import", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -138,9 +133,38 @@ struct ModelsView: View {
             }
             .onChange(of: models.files) { _, files in
                 if store.settings.selectedModelFile == nil, let first = files.first {
-                    store.settings.selectedModelFile = first.name
+                    select(first.name)
                 }
             }
+            .onChange(of: models.lastInstalled) { _, name in
+                guard let name else { return }
+                models.lastInstalled = nil
+                select(name)
+                // A fresh install starts in Chai mode.
+                store.settings.defaultPresetID = StylePreset.chaiID
+            }
+        }
+    }
+
+    /// Uses a model and sets the chat template that matches it, so no template junk leaks into replies.
+    private func select(_ name: String) {
+        store.settings.selectedModelFile = name
+        store.settings.generation.templateOverride =
+            ModelManager.suggestions.first(where: { $0.file == name })?.template ?? ""
+    }
+
+    private func importPicked() {
+        guard let url = pickedModel else { return }
+        pickedModel = nil
+        guard url.pathExtension.lowercased() == "gguf" else {
+            importError = "That isn't a .gguf model file."
+            return
+        }
+        Task {
+            do {
+                try await models.importFile(url)
+                select(url.lastPathComponent)
+            } catch { importError = error.localizedDescription }
         }
     }
 }

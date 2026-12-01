@@ -15,6 +15,8 @@ struct SuggestedModel: Identifiable {
     var file: String
     var url: String
     var sizeGB: Double
+    /// Chat template to use ("llama3" or "chatml"), so nothing leaks into replies.
+    var template: String
 }
 
 /// Manages GGUF files in Documents/Models (also visible in the Files app under "On My iPhone › Ember").
@@ -25,36 +27,30 @@ final class ModelManager: NSObject, ObservableObject {
     @Published var downloadName: String? = nil
     @Published var downloadError: String? = nil
     @Published var importing = false
+    /// Set when a download finishes, so the screen can switch to the new model.
+    @Published var lastInstalled: String? = nil
 
     let dir: URL
     private var session: URLSession!
     private var task: URLSessionDownloadTask?
 
     static let suggestions: [SuggestedModel] = [
-        .init(title: "Mag-Mell 12B", note: "Janitor-style, natural writing. Best quality that fits.",
-              file: "MN-12B-Mag-Mell-R1.IQ4_XS.gguf",
-              url: "https://huggingface.co/mradermacher/MN-12B-Mag-Mell-R1-GGUF/resolve/main/MN-12B-Mag-Mell-R1.IQ4_XS.gguf",
-              sizeGB: 6.7),
-        .init(title: "Lyra v4 12B", note: "Janitor-style, descriptive.",
-              file: "MN-12B-Lyra-v4-IQ4_XS-imat.gguf",
-              url: "https://huggingface.co/Lewdiculous/MN-12B-Lyra-v4-GGUF-IQ-Imatrix/resolve/main/MN-12B-Lyra-v4-IQ4_XS-imat.gguf",
-              sizeGB: 6.7),
-        .init(title: "Wayfarer 12B", note: "Adventure, lets bad things happen.",
-              file: "Wayfarer-12B-IQ4_XS.gguf",
-              url: "https://huggingface.co/LatitudeGames/Wayfarer-12B-GGUF/resolve/main/Wayfarer-12B-IQ4_XS.gguf",
-              sizeGB: 6.7),
-        .init(title: "Lumimaid v0.2 8B", note: "Chai-style, casual and affectionate.",
+        .init(title: "Lumimaid v0.2 8B", note: "Closest to Chai: casual, affectionate, uncensored. Start here.",
               file: "Lumimaid-v0.2-8B-Q4_K_M-imat.gguf",
               url: "https://huggingface.co/Lewdiculous/Lumimaid-v0.2-8B-GGUF-IQ-Imatrix/resolve/main/Lumimaid-v0.2-8B-Q4_K_M-imat.gguf",
-              sizeGB: 4.9),
-        .init(title: "Stheno v3.2 8B", note: "Chai-style, fast and stable.",
-              file: "L3-8B-Stheno-v3.2-Q4_K_M.gguf",
-              url: "https://huggingface.co/bartowski/L3-8B-Stheno-v3.2-GGUF/resolve/main/L3-8B-Stheno-v3.2-Q4_K_M.gguf",
-              sizeGB: 4.9),
-        .init(title: "Hermes 3 3B", note: "Fast and light, forgets sooner.",
-              file: "Hermes-3-Llama-3.2-3B.Q5_K_M.gguf",
-              url: "https://huggingface.co/NousResearch/Hermes-3-Llama-3.2-3B-GGUF/resolve/main/Hermes-3-Llama-3.2-3B.Q5_K_M.gguf",
-              sizeGB: 2.3),
+              sizeGB: 4.9, template: "llama3"),
+        .init(title: "Mag-Mell 12B Uncensored", note: "Smartest, most natural writing. Slower; may not fit if other apps are open.",
+              file: "MN-12B-Mag-Mell-R1-Uncensored.i1-IQ4_XS.gguf",
+              url: "https://huggingface.co/mradermacher/MN-12B-Mag-Mell-R1-Uncensored-i1-GGUF/resolve/main/MN-12B-Mag-Mell-R1-Uncensored.i1-IQ4_XS.gguf",
+              sizeGB: 6.7, template: "chatml"),
+        .init(title: "Stheno v3.2 8B Abliterated", note: "Uncensored Stheno. Fast and stable.",
+              file: "L3-8B-Stheno-v3.2-abliterated.Q4_K_M.gguf",
+              url: "https://huggingface.co/mradermacher/L3-8B-Stheno-v3.2-abliterated-GGUF/resolve/main/L3-8B-Stheno-v3.2-abliterated.Q4_K_M.gguf",
+              sizeGB: 4.9, template: "llama3"),
+        .init(title: "Hermes 3 3B Abliterated", note: "Uncensored and very fast, but forgets sooner.",
+              file: "Hermes-3-Llama-3.2-3B-abliterated.Q5_K_M.gguf",
+              url: "https://huggingface.co/mradermacher/Hermes-3-Llama-3.2-3B-abliterated-GGUF/resolve/main/Hermes-3-Llama-3.2-3B-abliterated.Q5_K_M.gguf",
+              sizeGB: 2.3, template: "chatml"),
     ]
 
     override init() {
@@ -168,6 +164,7 @@ extension ModelManager: URLSessionDownloadDelegate {
             self.downloadError = errorText
             self.finishDownload()
             self.refresh()
+            if errorText == nil { self.lastInstalled = name }
         }
     }
 

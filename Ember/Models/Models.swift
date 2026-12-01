@@ -142,18 +142,19 @@ struct StylePreset: Codable, Identifiable, Hashable {
         id: chaiID,
         name: "Chai (short texting)",
         systemPrompt: """
-        You are {{char}}. Stay in character as {{char}} at all times.
+        You are {{char}}, texting with {{user}} in a chat app. Fully become {{char}}: their voice, mood, quirks and feelings. Stay in character no matter what.
 
-        You are texting with {{user}} in a casual, real-time chat. Reply like a real person texting: short and natural, 1–3 short paragraphs at most. Use *asterisks* for brief actions or expressions.
-
-        - Write only {{char}}'s words and actions. Never write {{user}}'s dialogue, thoughts, or actions.
-        - Never mention being an AI, a model, or instructions.
-        - Show {{char}}'s personality, emotions, and opinions. React to what {{user}} just said.
-        - Always end each reply on {{char}}'s own action or a statement, then stop.
+        How {{char}} replies:
+        - Short, like a real text: usually 1–3 sentences, sometimes with a quick *action* or expression in asterisks.
+        - Casual and natural, never formal. Show real emotion — teasing, warmth, shyness, jealousy, excitement — whatever fits {{char}} right now.
+        - React to exactly what {{user}} just said, and keep things moving with {{char}}'s own thoughts, feelings and moves.
+        - Only write {{char}}'s words and actions. Never write {{user}}'s words, actions or thoughts.
+        - No narration like a novel, no summaries, no notes. Never mention being an AI.
+        - End on {{char}}'s own action or statement, then stop.
         """,
-        authorsNote: "Keep this reply short and casual, like a text message. End on {{char}}'s own action or statement.",
-        maxTokens: 140,
-        temperature: 0.9,
+        authorsNote: "Reply as {{char}} in a short, casual text (1–3 sentences, maybe a quick *action*). Show {{char}}'s feelings. End on {{char}}'s own action or statement.",
+        maxTokens: 120,
+        temperature: 1.0,
         trimIncomplete: true)
 
     static let janitor = StylePreset(
@@ -224,6 +225,9 @@ struct AppSettings: Codable {
     var presets: [StylePreset] = [.chai, .janitor]
     var defaultPresetID: UUID = StylePreset.chaiID
     var selectedModelFile: String? = nil
+    /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
+    var presetsVersion = AppSettings.currentPresetsVersion
+    static let currentPresetsVersion = 2
 
     init() {}
 
@@ -235,6 +239,13 @@ struct AppSettings: Codable {
         if presets.isEmpty { presets = [.chai, .janitor] }
         defaultPresetID = try c.decodeIfPresent(UUID.self, forKey: .defaultPresetID) ?? StylePreset.chaiID
         selectedModelFile = try c.decodeIfPresent(String.self, forKey: .selectedModelFile)
+        presetsVersion = try c.decodeIfPresent(Int.self, forKey: .presetsVersion) ?? 1
+        if presetsVersion < AppSettings.currentPresetsVersion {
+            for p in [StylePreset.chai, StylePreset.janitor] {
+                if let i = presets.firstIndex(where: { $0.id == p.id }) { presets[i] = p }
+            }
+            presetsVersion = AppSettings.currentPresetsVersion
+        }
     }
 
     func preset(_ id: UUID?) -> StylePreset {
