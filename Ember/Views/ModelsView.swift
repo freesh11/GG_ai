@@ -52,7 +52,7 @@ struct ModelsView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(name).font(.subheadline).lineLimit(1)
                             ProgressView(value: models.downloadProgress ?? 0)
-                            Text("\(Int((models.downloadProgress ?? 0) * 100))% · keep the app open")
+                            Text("\(Int((models.downloadProgress ?? 0) * 100))% · you can leave the app, it keeps downloading")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Button("Cancel download", role: .destructive) { models.cancelDownload() }
@@ -138,22 +138,13 @@ struct ModelsView: View {
                     select(first.name)
                 }
             }
-            .onChange(of: models.lastInstalled) { _, name in
-                guard let name else { return }
-                models.lastInstalled = nil
-                select(name)
-                // A fresh install starts in Chai mode.
-                store.settings.defaultPresetID = StylePreset.chaiID
-            }
+
         }
     }
 
     /// Uses a model and sets the chat template that matches it, so no template junk leaks into replies.
     private func select(_ name: String) {
-        store.settings.selectedModelFile = name
-        store.settings.generation.templateOverride =
-            ModelManager.suggestions.first(where: { $0.file == name })?.template ?? ""
-        ChatController.preload(store: store, models: models)
+        models.useModel(name, store: store, freshInstall: false)
     }
 
     private func importPicked() {

@@ -1,9 +1,23 @@
 import SwiftUI
+import UIKit
+
+/// Lets iOS wake the app to finish model downloads that kept going after it was closed.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == ModelManager.sessionID else { completionHandler(); return }
+        MainActor.assumeIsolated {
+            ModelManager.backgroundCompletion = completionHandler
+            _ = ModelManager.shared // reconnects to the download session
+        }
+    }
+}
 
 @main
 struct EmberApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = DataStore()
-    @StateObject private var models = ModelManager()
+    @StateObject private var models = ModelManager.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -67,6 +81,12 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             // Instant (no animation) so nothing private is visible while leaving.
             if phase == .background { unlocked = false }
+        }
+        .onReceive(models.$lastInstalled) { name in
+            // A download finished (maybe while the app was closed): switch to it in Chai style.
+            guard let name, models.url(for: name) != nil else { return }
+            models.lastInstalled = nil
+            models.useModel(name, store: store, freshInstall: true)
         }
         .task(id: showChats) {
             // Start loading the model as soon as the chats open, so the first reply doesn't wait for it.

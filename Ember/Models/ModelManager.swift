@@ -27,8 +27,16 @@ final class ModelManager: NSObject, ObservableObject {
     @Published var downloadName: String? = nil
     @Published var downloadError: String? = nil
     @Published var importing = false
-    /// Set when a download finishes, so the screen can switch to the new model.
-    @Published var lastInstalled: String? = nil
+    /// Set when a download finishes, so the app can switch to the new model.
+    /// Saved, because a download can finish while the app is closed.
+    @Published var lastInstalled: String? = UserDefaults.standard.string(forKey: "ember.lastInstalled") {
+        didSet { UserDefaults.standard.set(lastInstalled, forKey: "ember.lastInstalled") }
+    }
+
+    static let shared = ModelManager()
+    static let sessionID = "ember.model-downloads"
+    /// Given to us by iOS when it wakes the app to finish a background download.
+    static var backgroundCompletion: (() -> Void)?
 
     let dir: URL
     private var session: URLSession!
@@ -53,13 +61,46 @@ final class ModelManager: NSObject, ObservableObject {
               sizeGB: 2.3, template: "chatml"),
     ]
 
-    override init() {
+    private override init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         dir = docs.appendingPathComponent("Models", isDirectory: true)
         super.init()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
+        // A background session: iOS keeps downloading even after you leave the app.
+        let config = URLSessionConfiguration.background(withIdentifier: ModelManager.sessionID)
+        config.isDiscretionary = false
+        config.sessionSendsLaunchEvents = true
+        config.allowsCellularAccess = true
+        config.allowsExpensiveNetworkAccess = true
+        config.timeoutIntervalForResource = 60 * 60 * 24
+        session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
         refresh()
+        restoreDownloadInProgress()
+    }
+
+    /// Picks the progress bar back up for a download that kept going while the app was closed.
+    private func restoreDownloadInProgress() {
+        session.getAllTasks { tasks in
+            Task { @MainActor in
+                guard self.task == nil,
+                      let t = tasks.compactMap({ $0 as? URLSessionDownloadTask }).first(where: { $0.state == .running || $0.state == .suspended })
+                else { return }
+                self.task = t
+                self.downloadName = t.originalRequest?.url?.lastPathComponent
+                let expected = t.countOfBytesExpectedToReceive
+                self.downloadProgress = expected > 0 ? Double(t.countOfBytesReceived) / Double(expected) : 0
+                if t.state == .suspended { t.resume() }
+            }
+        }
+    }
+
+    /// Switches to a model and sets the matching chat template. A fresh install also turns on Chai style.
+    func useModel(_ name: String, store: DataStore, freshInstall: Bool) {
+        store.settings.selectedModelFile = name
+        store.settings.generation.templateOverride =
+            ModelManager.suggestions.first(where: { $0.file == name })?.template ?? ""
+        if freshInstall { store.settings.defaultPresetID = StylePreset.chaiID }
+        ChatController.preload(store: store, models: self)
     }
 
     func refresh() {
@@ -115,7 +156,6 @@ final class ModelManager: NSObject, ObservableObject {
         downloadError = nil
         downloadName = url.lastPathComponent
         downloadProgress = 0
-        UIApplication.shared.isIdleTimerDisabled = true
         task = session.downloadTask(with: url)
         task?.resume()
     }
@@ -129,7 +169,6 @@ final class ModelManager: NSObject, ObservableObject {
         task = nil
         downloadProgress = nil
         downloadName = nil
-        UIApplication.shared.isIdleTimerDisabled = false
     }
 }
 
@@ -165,6 +204,14 @@ extension ModelManager: URLSessionDownloadDelegate {
             self.finishDownload()
             self.refresh()
             if errorText == nil { self.lastInstalled = name }
+        }
+    }
+
+    /// iOS finished delivering background download events; let it know we're done.
+    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        Task { @MainActor in
+            ModelManager.backgroundCompletion?()
+            ModelManager.backgroundCompletion = nil
         }
     }
 
