@@ -87,7 +87,8 @@ final class AppUpdater: ObservableObject {
     func updateFromGitHub() {
         start {
             self.status = "Downloading the latest build…"
-            let (tmp, response) = try await URLSession.shared.download(from: AppUpdater.latestIPA)
+            let request = URLRequest(url: AppUpdater.latestIPA, cachePolicy: .reloadIgnoringLocalCacheData)
+            let (tmp, response) = try await URLSession.shared.download(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 200
             guard code < 400 else { throw UpdateError.download(code) }
             return tmp
@@ -145,8 +146,10 @@ final class AppUpdater: ObservableObject {
         let myExecutable = Bundle.main.infoDictionary?["CFBundleExecutable"] as? String
         guard let info, let exe = info["CFBundleExecutable"] as? String, exe == myExecutable else { throw UpdateError.wrongApp }
 
+        // zsign always calls the completion block, so it must not be nil (a nil block crashes the app).
         guard Zsign.sign(appPath: app.path, provisionPath: profile.path, p12Path: p12.path,
-                         p12Password: password, customIdentifier: bundleID) else { throw UpdateError.signFailed }
+                         p12Password: password, customIdentifier: bundleID, completion: { _ in })
+        else { throw UpdateError.signFailed }
 
         let out = work.appendingPathComponent("signed.zip")
         try Zip.zipFiles(paths: [payload], zipFilePath: out, password: nil, progress: nil)
@@ -223,15 +226,39 @@ final class LocalFileServer: @unchecked Sendable {
         c.start(queue: queue)
         let body = data
         c.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { request, _, _, _ in
-            let isHead = String(decoding: request ?? Data(), as: UTF8.self).hasPrefix("HEAD")
-            var response = Data(("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
-                                 + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n").utf8)
-            if !isHead { response.append(body) }
-            c.send(content: response, completion: .contentProcessed { _ in c.cancel() })
+            let head = String(decoding: request ?? Data(), as: UTF8.self)
+            let (status, range) = LocalFileServer.byteRange(header: head, size: body.count)
+            var response = "HTTP/1.1 \(status)\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\n"
+                + "Content-Length: \(range.count)\r\nConnection: close\r\n"
+            if status.hasPrefix("206") {
+                response += "Content-Range: bytes \(range.lowerBound)-\(range.upperBound - 1)/\(body.count)\r\n"
+            }
+            var out = Data((response + "\r\n").utf8)
+            if !head.hasPrefix("HEAD") { out.append(body.subdata(in: range)) }
+            c.send(content: out, completion: .contentProcessed { _ in c.cancel() })
         }
     }
 
     func stop() { listener.cancel() }
+
+    /// iOS's installer downloads in pieces ("Range: bytes=a-b"), so answer with just that piece.
+    static func byteRange(header: String, size: Int) -> (status: String, range: Range<Int>) {
+        let full = (status: "200 OK", range: 0..<size)
+        guard let line = header.components(separatedBy: "\r\n").first(where: { $0.lowercased().hasPrefix("range: bytes=") })
+        else { return full }
+        let spec = line.dropFirst("range: bytes=".count).split(separator: ",")[0]
+        let parts = spec.split(separator: "-", omittingEmptySubsequences: false).map { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 2 else { return full }
+        var start: Int, end: Int
+        switch (parts[0], parts[1]) {
+        case let (a?, b?): (start, end) = (a, min(b, size - 1))
+        case let (a?, nil): (start, end) = (a, size - 1)
+        case let (nil, n?): (start, end) = (max(0, size - n), size - 1)
+        default: return full
+        }
+        guard start <= end, start < size else { return (status: "416 Range Not Satisfiable", range: 0..<0) }
+        return (status: "206 Partial Content", range: start..<(end + 1))
+    }
 }
 
 /// Stores the certificate password in the iOS Keychain (this device only).
