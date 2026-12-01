@@ -1,0 +1,78 @@
+name: Build iPhone app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # llama.cpp release whose API the app code was written against.
+  LLAMA_TAG: b12774
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Download llama.cpp framework
+        run: |
+          curl -fL --retry 3 -o llama.zip \
+            "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-xcframework.zip"
+          unzip -q llama.zip -d llama_tmp
+          mkdir -p Frameworks
+          rm -rf Frameworks/llama.xcframework
+          mv llama_tmp/build-apple/llama.xcframework Frameworks/
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build (unsigned)
+        shell: bash
+        run: |
+          xcodebuild -project Ember.xcodeproj -scheme Ember -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || {
+              echo "::group::Errors"; grep -E "error:" build.log | sort -u | head -80; echo "::endgroup::"
+              tail -60 build.log
+              exit 1
+            }
+          grep -E "warning:.*/Ember/" build.log | sort -u | head -40 || true
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Ember.app Payload/
+          zip -qry Calculator.ipa Payload
+          ls -lh Calculator.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Calculator-ipa
+          path: Calculator.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Publish "latest" release (easy download from your phone)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Calculator.ipa --prerelease \
+            --title "Calculator (latest build)" \
+            --notes "Built from ${GITHUB_SHA::7}. Unsigned: sign Calculator.ipa with your certificate, or install with SideStore, AltStore or Sideloadly."

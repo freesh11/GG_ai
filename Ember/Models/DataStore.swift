@@ -1,0 +1,158 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+/// Holds characters, chats and settings, and saves them as JSON in Application Support.
+@MainActor
+final class DataStore: ObservableObject {
+    @Published var characters: [CharacterCard] = []
+    @Published var chats: [UUID: Chat] = [:]
+    @Published var settings = AppSettings() { didSet { scheduleSave(settingsOnly: true) } }
+
+    private let root: URL
+    private let avatarDir: URL
+    private let chatDir: URL
+    private var saveTask: Task<Void, Never>?
+    private var dirtyChats: Set<UUID> = []
+    private var charactersDirty = false
+    private var settingsDirty = false
+
+    init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        root = base.appendingPathComponent("Ember", isDirectory: true)
+        avatarDir = root.appendingPathComponent("Avatars", isDirectory: true)
+        chatDir = root.appendingPathComponent("Chats", isDirectory: true)
+        for d in [root, avatarDir, chatDir] {
+            try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        }
+        load()
+    }
+
+    // MARK: Loading / saving
+
+    private func load() {
+        let dec = JSONDecoder()
+        if let d = try? Data(contentsOf: root.appendingPathComponent("characters.json")),
+           let c = try? dec.decode([CharacterCard].self, from: d) {
+            characters = c
+        }
+        if let d = try? Data(contentsOf: root.appendingPathComponent("settings.json")),
+           let s = try? dec.decode(AppSettings.self, from: d) {
+            settings = s
+        }
+        settingsDirty = false
+        for c in characters {
+            let url = chatDir.appendingPathComponent("\(c.id.uuidString).json")
+            if let d = try? Data(contentsOf: url), let chat = try? dec.decode(Chat.self, from: d) {
+                chats[c.id] = chat
+            }
+        }
+    }
+
+    private func scheduleSave(settingsOnly: Bool = false, chat: UUID? = nil, characters chars: Bool = false) {
+        if settingsOnly { settingsDirty = true }
+        if let chat { dirtyChats.insert(chat) }
+        if chars { charactersDirty = true }
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    func flush() {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted]
+        if charactersDirty, let d = try? enc.encode(characters) {
+            try? d.write(to: root.appendingPathComponent("characters.json"), options: .atomic)
+        }
+        if settingsDirty, let d = try? enc.encode(settings) {
+            try? d.write(to: root.appendingPathComponent("settings.json"), options: .atomic)
+        }
+        for id in dirtyChats {
+            let url = chatDir.appendingPathComponent("\(id.uuidString).json")
+            if let chat = chats[id], let d = try? enc.encode(chat) {
+                try? d.write(to: url, options: .atomic)
+            } else {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        charactersDirty = false; settingsDirty = false; dirtyChats = []
+    }
+
+    // MARK: Characters
+
+    func character(_ id: UUID) -> CharacterCard? { characters.first { $0.id == id } }
+
+    func upsert(_ card: CharacterCard) {
+        if let i = characters.firstIndex(where: { $0.id == card.id }) {
+            characters[i] = card
+        } else {
+            characters.insert(card, at: 0)
+        }
+        scheduleSave(characters: true)
+    }
+
+    func delete(_ id: UUID) {
+        characters.removeAll { $0.id == id }
+        chats[id] = nil
+        try? FileManager.default.removeItem(at: avatarURL(id))
+        scheduleSave(chat: id, characters: true)
+    }
+
+    func avatarURL(_ id: UUID) -> URL { avatarDir.appendingPathComponent("\(id.uuidString).png") }
+
+    func setAvatar(_ data: Data?, for id: UUID) {
+        if let data { try? data.write(to: avatarURL(id), options: .atomic) }
+        else { try? FileManager.default.removeItem(at: avatarURL(id)) }
+        avatarVersion += 1
+    }
+
+    /// Bumped when avatars change so views reload images.
+    @Published var avatarVersion = 0
+
+    func avatarImage(_ id: UUID) -> UIImage? {
+        _ = avatarVersion
+        return UIImage(contentsOfFile: avatarURL(id).path)
+    }
+
+    // MARK: Chats
+
+    func chat(for card: CharacterCard) -> Chat {
+        if let c = chats[card.id] { return c }
+        var c = Chat(characterID: card.id)
+        c.presetID = card.presetID
+        if !card.greetings.isEmpty {
+            var greet = ChatMessage(role: .character, text: card.greetings[0])
+            greet.swipes = card.greetings
+            c.messages = [greet]
+        }
+        chats[card.id] = c
+        scheduleSave(chat: card.id)
+        return c
+    }
+
+    func updateChat(_ chat: Chat) {
+        var c = chat
+        c.updatedAt = Date()
+        chats[chat.characterID] = c
+        scheduleSave(chat: chat.characterID)
+    }
+
+    func resetChat(for card: CharacterCard) {
+        let keepPreset = chats[card.id]?.presetID ?? card.presetID
+        let keepNote = chats[card.id]?.authorsNote ?? ""
+        chats[card.id] = nil
+        var c = chat(for: card)
+        c.presetID = keepPreset
+        c.authorsNote = keepNote
+        updateChat(c)
+    }
+
+    func lastActivity(_ id: UUID) -> Date { chats[id]?.updatedAt ?? character(id)?.createdAt ?? .distantPast }
+
+    var sortedCharacters: [CharacterCard] {
+        characters.sorted { lastActivity($0.id) > lastActivity($1.id) }
+    }
+}

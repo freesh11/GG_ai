@@ -1,0 +1,352 @@
+import SwiftUI
+import UIKit
+
+struct ChatView: View {
+    @EnvironmentObject var store: DataStore
+    @EnvironmentObject var models: ModelManager
+    @StateObject private var controller: ChatController
+    let characterID: UUID
+
+    @State private var input = ""
+    @State private var editingMessage: ChatMessage? = nil
+    @State private var showNote = false
+    @State private var showEditor = false
+    @State private var confirmReset = false
+    @FocusState private var inputFocused: Bool
+
+    init(characterID: UUID, store: DataStore, models: ModelManager) {
+        self.characterID = characterID
+        _controller = StateObject(wrappedValue: ChatController(characterID: characterID, store: store, models: models))
+    }
+
+    private var card: CharacterCard? { store.character(characterID) }
+    private var chat: Chat? { store.chats[characterID] }
+    private var persona: String { store.settings.persona.name }
+
+    var body: some View {
+        Group {
+            if let card, let chat {
+                content(card: card, chat: chat)
+            } else if card != nil {
+                ProgressView()
+            } else {
+                ContentUnavailableView("Character not found", systemImage: "person.slash")
+            }
+        }
+        .onAppear {
+            // Creates the chat (with the greeting) the first time it's opened.
+            if let card { _ = store.chat(for: card) }
+        }
+    }
+
+    private func content(card: CharacterCard, chat: Chat) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, msg in
+                            if controller.isGenerating && controller.streamingTargetID == msg.id {
+                                streamingRow(card: card)
+                            } else {
+                                MessageRow(message: msg, card: card, persona: persona,
+                                           isLast: index == chat.messages.count - 1,
+                                           busy: controller.isGenerating,
+                                           onSwipe: { swipe(msg, by: $0) },
+                                           onReroll: { controller.reroll() },
+                                           onContinue: { controller.continueLast() },
+                                           onEdit: { editingMessage = msg },
+                                           onDelete: { delete(msg) })
+                            }
+                        }
+                        if controller.isGenerating,
+                           let target = controller.streamingTargetID,
+                           !chat.messages.contains(where: { $0.id == target }) {
+                            streamingRow(card: card)
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: chat.messages.count) { _, _ in scrollDown(proxy) }
+                .onChange(of: controller.streamingText) { _, _ in scrollDown(proxy, animated: false) }
+                .onChange(of: inputFocused) { _, focused in if focused { scrollDown(proxy) } }
+                .onAppear { scrollDown(proxy, animated: false) }
+            }
+
+            if let err = controller.errorMessage {
+                HStack(alignment: .top) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text(err).font(.footnote)
+                    Spacer()
+                    Button { controller.errorMessage = nil } label: { Image(systemName: "xmark") }
+                }
+                .padding(10)
+                .background(.orange.opacity(0.12))
+            }
+
+            inputBar
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    AvatarView(characterID: card.id, name: card.name, size: 30)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(card.name).font(.subheadline.bold()).lineLimit(1)
+                        Text(subtitle(chat: chat, card: card)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { chatMenu(card: card, chat: chat) }
+        }
+        .sheet(item: $editingMessage) { msg in
+            EditMessageSheet(text: msg.text) { newText in
+                guard var c = self.chat, let i = c.messages.firstIndex(where: { $0.id == msg.id }) else { return }
+                c.messages[i].text = newText
+                store.updateChat(c)
+            }
+        }
+        .sheet(isPresented: $showNote) {
+            AuthorsNoteSheet(note: chat.authorsNote) { note in
+                guard var c = self.chat else { return }
+                c.authorsNote = note
+                store.updateChat(c)
+            }
+        }
+        .sheet(isPresented: $showEditor) {
+            CharacterEditorView(card: card).environmentObject(store)
+        }
+        .confirmationDialog("Start a new chat with \(card.name)?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Clear this chat", role: .destructive) { store.resetChat(for: card) }
+        }
+    }
+
+    // MARK: Pieces
+
+    private func streamingRow(card: CharacterCard) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            AvatarView(characterID: card.id, name: card.name, size: 32)
+            VStack(alignment: .leading, spacing: 4) {
+                if let text = controller.streamingText, !text.isEmpty {
+                    Text(RPText.attributed(text, actionColor: .secondary))
+                } else {
+                    TypingDots()
+                }
+                if let status = controller.status {
+                    Text(status).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .padding(12)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+            Spacer(minLength: 40)
+        }
+    }
+
+    private var inputBar: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("Message", text: $input, axis: .vertical)
+                .lineLimit(1...6)
+                .focused($inputFocused)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+            if controller.isGenerating {
+                Button { controller.stop() } label: {
+                    Image(systemName: "stop.circle.fill").font(.system(size: 32))
+                }
+            } else {
+                Button {
+                    let text = input
+                    input = ""
+                    controller.send(text)
+                } label: {
+                    Image(systemName: input.isEmpty ? "ellipsis.bubble.fill" : "arrow.up.circle.fill")
+                        .font(.system(size: input.isEmpty ? 24 : 32))
+                        .frame(width: 34, height: 34)
+                }
+                .accessibilityLabel(input.isEmpty ? "Let them keep talking" : "Send")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func chatMenu(card: CharacterCard, chat: Chat) -> some View {
+        Menu {
+            Picker("Reply style", selection: Binding(
+                get: { chat.presetID ?? card.presetID ?? store.settings.defaultPresetID },
+                set: { id in
+                    guard var c = self.chat else { return }
+                    c.presetID = id
+                    store.updateChat(c)
+                })) {
+                ForEach(store.settings.presets) { p in Text(p.name).tag(p.id) }
+            }
+            Button { showNote = true } label: { Label("Author's note", systemImage: "note.text") }
+            Button { showEditor = true } label: { Label("Edit character", systemImage: "person.text.rectangle") }
+            Divider()
+            Button(role: .destructive) { confirmReset = true } label: { Label("New chat", systemImage: "arrow.counterclockwise") }
+        } label: { Image(systemName: "ellipsis.circle") }
+    }
+
+    private func subtitle(chat: Chat, card: CharacterCard) -> String {
+        let preset = store.settings.preset(chat.presetID ?? card.presetID)
+        if let s = controller.lastSpeed { return "\(preset.name) · \(String(format: "%.1f", s)) tok/s" }
+        return preset.name
+    }
+
+    private func scrollDown(_ proxy: ScrollViewProxy, animated: Bool = true) {
+        if animated { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        else { proxy.scrollTo("bottom", anchor: .bottom) }
+    }
+
+    private func swipe(_ msg: ChatMessage, by delta: Int) {
+        guard var c = chat, let i = c.messages.firstIndex(where: { $0.id == msg.id }) else { return }
+        let next = c.messages[i].selected + delta
+        if next >= c.messages[i].swipes.count {
+            // Swiping past the last version makes a new one (only for the latest reply).
+            if i == c.messages.count - 1 && c.messages[i].role == .character { controller.reroll() }
+            return
+        }
+        guard next >= 0 else { return }
+        c.messages[i].selected = next
+        store.updateChat(c)
+    }
+
+    private func delete(_ msg: ChatMessage) {
+        guard var c = chat else { return }
+        c.messages.removeAll { $0.id == msg.id }
+        store.updateChat(c)
+    }
+}
+
+struct MessageRow: View {
+    let message: ChatMessage
+    let card: CharacterCard
+    let persona: String
+    let isLast: Bool
+    let busy: Bool
+    var onSwipe: (Int) -> Void
+    var onReroll: () -> Void
+    var onContinue: () -> Void
+    var onEdit: () -> Void
+    var onDelete: () -> Void
+
+    private var displayText: String {
+        message.text
+            .replacingOccurrences(of: "{{user}}", with: persona, options: .caseInsensitive)
+            .replacingOccurrences(of: "{{char}}", with: card.name, options: .caseInsensitive)
+    }
+
+    var body: some View {
+        if message.role == .user {
+            HStack {
+                Spacer(minLength: 50)
+                Text(RPText.attributed(displayText, actionColor: .white.opacity(0.8)))
+                    .foregroundStyle(.white)
+                    .padding(12)
+                    .background(Color.orange, in: RoundedRectangle(cornerRadius: 18))
+                    .contextMenu { menu }
+            }
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                AvatarView(characterID: card.id, name: card.name, size: 32)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(RPText.attributed(displayText, actionColor: .secondary))
+                        .textSelection(.enabled)
+                        .padding(12)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                        .contextMenu { menu }
+                    if isLast && !busy {
+                        HStack(spacing: 18) {
+                            Button { onSwipe(-1) } label: { Image(systemName: "chevron.left") }
+                                .disabled(message.selected == 0)
+                            Text("\(message.selected + 1)/\(message.swipes.count)")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Button { onSwipe(1) } label: { Image(systemName: "chevron.right") }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .padding(.leading, 8)
+                    }
+                }
+                .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
+                    guard isLast && !busy, abs(v.translation.width) > abs(v.translation.height) * 2 else { return }
+                    if v.translation.width < -60 { onSwipe(1) } else if v.translation.width > 60 { onSwipe(-1) }
+                })
+                Spacer(minLength: 30)
+            }
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        Button { UIPasteboard.general.string = displayText } label: { Label("Copy", systemImage: "doc.on.doc") }
+        Button(action: onEdit) { Label("Edit", systemImage: "pencil") }
+        if isLast && message.role == .character && !busy {
+            Button(action: onReroll) { Label("Reroll", systemImage: "arrow.clockwise") }
+            Button(action: onContinue) { Label("Continue this reply", systemImage: "text.append") }
+        }
+        Button(role: .destructive, action: onDelete) { Label("Delete", systemImage: "trash") }
+    }
+}
+
+struct TypingDots: View {
+    @State private var phase = 0
+    let timer = Timer.publish(every: 0.35, on: .main, in: .common).autoconnect()
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<3) { i in
+                Circle().frame(width: 7, height: 7).opacity(phase == i ? 1 : 0.3)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .padding(.vertical, 4)
+        .onReceive(timer) { _ in phase = (phase + 1) % 3 }
+    }
+}
+
+struct EditMessageSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var text: String
+    var onSave: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text)
+                .padding()
+                .navigationTitle("Edit message")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(text); dismiss() } }
+                }
+        }
+    }
+}
+
+struct AuthorsNoteSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var note: String
+    var onSave: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("e.g. Keep replies flirty and short. End on an action.", text: $note, axis: .vertical)
+                        .lineLimit(3...10)
+                } footer: {
+                    Text("Sent right before every reply in this chat, on top of the style preset's note. Small models follow this much better than the system prompt.")
+                }
+            }
+            .navigationTitle("Author's note")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(note); dismiss() } }
+            }
+        }
+    }
+}

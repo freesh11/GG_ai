@@ -1,0 +1,234 @@
+import Foundation
+import SwiftUI
+
+/// Runs generation for one character's chat and writes results into the DataStore.
+@MainActor
+final class ChatController: ObservableObject {
+    @Published var streamingText: String? = nil
+    @Published var streamingTargetID: UUID? = nil
+    @Published var isGenerating = false
+    @Published var status: String? = nil
+    @Published var errorMessage: String? = nil
+    @Published var lastSpeed: Double? = nil
+
+    let characterID: UUID
+    private let store: DataStore
+    private let models: ModelManager
+    private var cancelToken: CancelToken?
+    /// First history message still sent to the model. Moves forward only when the chat outgrows the context,
+    /// so the start of the prompt stays the same between turns and the model doesn't re-read everything.
+    private var historyStart = 0
+
+    private struct LoadedConfig: Equatable { var path: String; var ctx: Int; var gpu: Bool; var threads: Int }
+    private static var loaded: LoadedConfig?
+
+    enum Mode { case reply, reroll, continueLast }
+
+    init(characterID: UUID, store: DataStore, models: ModelManager) {
+        self.characterID = characterID
+        self.store = store
+        self.models = models
+    }
+
+    // MARK: Public actions
+
+    func send(_ text: String) {
+        guard !isGenerating, let card = store.character(characterID) else { return }
+        var chat = store.chat(for: card)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            chat.messages.append(ChatMessage(role: .user, text: trimmed))
+            store.updateChat(chat)
+        }
+        run(.reply)
+    }
+
+    func reroll() {
+        guard !isGenerating, let card = store.character(characterID),
+              store.chat(for: card).messages.last?.role == .character else { return }
+        run(.reroll)
+    }
+
+    func continueLast() {
+        guard !isGenerating, let card = store.character(characterID),
+              store.chat(for: card).messages.last?.role == .character else { return }
+        run(.continueLast)
+    }
+
+    func stop() { cancelToken?.cancel() }
+
+    static func unloadModel() async {
+        await LlamaEngine.shared.unload()
+        loaded = nil
+    }
+
+    // MARK: Generation
+
+    private func run(_ mode: Mode) {
+        guard let card = store.character(characterID) else { return }
+        let cancel = CancelToken()
+        cancelToken = cancel
+        isGenerating = true
+        errorMessage = nil
+
+        Task {
+            defer {
+                self.isGenerating = false
+                self.status = nil
+                self.streamingText = nil
+                self.streamingTargetID = nil
+            }
+            do {
+                try await ensureModel()
+                var chat = store.chat(for: card)
+                let settings = store.settings
+                let preset = settings.preset(chat.presetID ?? card.presetID)
+                let engine = LlamaEngine.shared
+                let kind = engine.templateKind(override: settings.generation.templateOverride)
+                let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
+                                            chatNote: chat.authorsNote, kind: kind)
+
+                // Work out which messages go in, and where the reply lands.
+                var history = chat.messages
+                var prefill = ""
+                let targetID: UUID
+                switch mode {
+                case .reply:
+                    let placeholder = ChatMessage(role: .character, text: "")
+                    targetID = placeholder.id
+                case .reroll:
+                    targetID = history.removeLast().id
+                case .continueLast:
+                    let last = history.removeLast()
+                    targetID = last.id
+                    prefill = builder.macros(last.text)
+                }
+                streamingTargetID = targetID
+                streamingText = mode == .continueLast ? prefill : ""
+
+                status = "Reading chat…"
+                let sent = await fitHistory(history, builder: builder, prefill: prefill,
+                                            maxTokens: preset.maxTokens, settings: settings.generation)
+
+                var params = GenParams()
+                params.maxTokens = preset.maxTokens
+                params.temperature = preset.temperature
+                params.topK = settings.generation.topK
+                params.topP = settings.generation.topP
+                params.minP = settings.generation.minP
+                params.repeatPenalty = settings.generation.repeatPenalty
+                params.repeatLastN = settings.generation.repeatLastN
+                params.dryMultiplier = settings.generation.dryMultiplier
+                params.dryBase = settings.generation.dryBase
+                params.dryAllowedLength = settings.generation.dryAllowedLength
+                params.stopStrings = (settings.generation.stopStrings.map(builder.macros) + builder.autoStops)
+                    .filter { !$0.isEmpty }
+
+                let stream = settings.generation.streamText
+                let result = try await engine.generate(
+                    messages: builder.messages(history: sent),
+                    templateOverride: settings.generation.templateOverride,
+                    prefill: prefill,
+                    params: params,
+                    cancel: cancel
+                ) { [weak self] text in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        if self.status != nil { self.status = nil }
+                        if stream { self.streamingText = text }
+                    }
+                }
+                status = nil
+
+                let trim = preset.trimIncomplete && result.reason == .maxTokens
+                var reply: String
+                if mode == .continueLast {
+                    reply = prefill + result.text
+                    reply = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trim { reply = TextUtil.trimIncomplete(reply) }
+                } else {
+                    reply = builder.clean(result.text, trim: trim)
+                }
+                if result.tokens > 0 { lastSpeed = result.tokensPerSecond }
+
+                // Re-read the chat in case it changed while generating.
+                chat = store.chat(for: card)
+                if reply.isEmpty {
+                    if result.reason != .cancelled {
+                        errorMessage = "The model returned an empty reply. Try rerolling, or check the chat template in Settings."
+                    }
+                    return
+                }
+                switch mode {
+                case .reply:
+                    var msg = ChatMessage(role: .character, text: reply)
+                    msg.id = targetID
+                    chat.messages.append(msg)
+                case .reroll:
+                    if let i = chat.messages.firstIndex(where: { $0.id == targetID }) {
+                        chat.messages[i].swipes.append(reply)
+                        chat.messages[i].selected = chat.messages[i].swipes.count - 1
+                    }
+                case .continueLast:
+                    if let i = chat.messages.firstIndex(where: { $0.id == targetID }) {
+                        chat.messages[i].text = reply
+                    }
+                }
+                store.updateChat(chat)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func ensureModel() async throws {
+        let g = store.settings.generation
+        guard let url = models.url(for: store.settings.selectedModelFile) else {
+            throw EngineError.noModel
+        }
+        let want = LoadedConfig(path: url.path, ctx: g.contextSize, gpu: g.useGPU, threads: g.threads)
+        if ChatController.loaded == want && LlamaEngine.shared.loadedPath == url.path { return }
+        status = "Loading \(url.deletingPathExtension().lastPathComponent)…"
+        ChatController.loaded = nil
+        try await LlamaEngine.shared.load(path: url.path, contextSize: g.contextSize, useGPU: g.useGPU, threads: g.threads)
+        ChatController.loaded = want
+    }
+
+    /// Drops the oldest messages until the prompt fits, keeping room for the reply.
+    private func fitHistory(_ history: [ChatMessage], builder: PromptBuilder, prefill: String,
+                            maxTokens: Int, settings: GenerationSettings) async -> [ChatMessage] {
+        let engine = LlamaEngine.shared
+        let budget = max(256, settings.contextSize - maxTokens - 64)
+        if historyStart >= history.count { historyStart = max(0, history.count - 1) }
+        var start = historyStart
+        func slice(_ s: Int) -> [ChatMessage] { Array(history[min(s, history.count)...]) }
+
+        guard var n = await engine.countTokens(messages: builder.messages(history: slice(start)),
+                                                addAssistant: true,
+                                                templateOverride: settings.templateOverride,
+                                                suffix: prefill)
+        else { return slice(start) }
+
+        // Allow earlier messages back in if a shorter preset freed up room.
+        while start > 0, n < budget * 6 / 10 {
+            let tryStart = start - 1
+            guard let m = await engine.countTokens(messages: builder.messages(history: slice(tryStart)),
+                                                   addAssistant: true, templateOverride: settings.templateOverride,
+                                                   suffix: prefill), m <= budget else { break }
+            start = tryStart; n = m
+        }
+        if n > budget {
+            // Trim down to ~75% of the budget so the next several turns reuse the same prompt start.
+            let target = budget * 3 / 4
+            while n > target && start < history.count - 1 {
+                start += 1
+                guard let m = await engine.countTokens(messages: builder.messages(history: slice(start)),
+                                                       addAssistant: true, templateOverride: settings.templateOverride,
+                                                       suffix: prefill) else { break }
+                n = m
+            }
+        }
+        historyStart = start
+        return slice(start)
+    }
+}

@@ -1,0 +1,244 @@
+import Foundation
+
+// All stored types decode missing keys with defaults, so older saves keep working after updates.
+
+struct LoreEntry: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var keys: [String] = []
+    var content: String = ""
+    var enabled = true
+    var constant = false
+
+    init(keys: [String] = [], content: String = "", enabled: Bool = true, constant: Bool = false) {
+        self.keys = keys; self.content = content; self.enabled = enabled; self.constant = constant
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        keys = try c.decodeIfPresent([String].self, forKey: .keys) ?? []
+        content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        constant = try c.decodeIfPresent(Bool.self, forKey: .constant) ?? false
+    }
+}
+
+struct CharacterCard: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String = "New Character"
+    var description: String = ""
+    var personality: String = ""
+    var scenario: String = ""
+    var firstMessage: String = ""
+    var alternateGreetings: [String] = []
+    var exampleMessages: String = ""
+    var systemPrompt: String = ""
+    var postHistoryInstructions: String = ""
+    var creatorNotes: String = ""
+    var tags: [String] = []
+    var lorebook: [LoreEntry] = []
+    var presetID: UUID? = nil
+    var createdAt = Date()
+
+    init(name: String = "New Character") { self.name = name }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Character"
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        personality = try c.decodeIfPresent(String.self, forKey: .personality) ?? ""
+        scenario = try c.decodeIfPresent(String.self, forKey: .scenario) ?? ""
+        firstMessage = try c.decodeIfPresent(String.self, forKey: .firstMessage) ?? ""
+        alternateGreetings = try c.decodeIfPresent([String].self, forKey: .alternateGreetings) ?? []
+        exampleMessages = try c.decodeIfPresent(String.self, forKey: .exampleMessages) ?? ""
+        systemPrompt = try c.decodeIfPresent(String.self, forKey: .systemPrompt) ?? ""
+        postHistoryInstructions = try c.decodeIfPresent(String.self, forKey: .postHistoryInstructions) ?? ""
+        creatorNotes = try c.decodeIfPresent(String.self, forKey: .creatorNotes) ?? ""
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        lorebook = try c.decodeIfPresent([LoreEntry].self, forKey: .lorebook) ?? []
+        presetID = try c.decodeIfPresent(UUID.self, forKey: .presetID)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+    }
+
+    /// All greetings, first one first.
+    var greetings: [String] {
+        ([firstMessage] + alternateGreetings).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+}
+
+struct ChatMessage: Codable, Identifiable, Hashable {
+    enum Role: String, Codable { case user, character }
+    var id = UUID()
+    var role: Role
+    /// Rerolls ("swipes"). The selected one is what the model sees.
+    var swipes: [String]
+    var selected: Int = 0
+    var date = Date()
+
+    init(role: Role, text: String) {
+        self.role = role
+        self.swipes = [text]
+    }
+
+    var text: String {
+        get { swipes.indices.contains(selected) ? swipes[selected] : (swipes.first ?? "") }
+        set {
+            if swipes.indices.contains(selected) { swipes[selected] = newValue } else { swipes = [newValue]; selected = 0 }
+        }
+    }
+}
+
+struct Chat: Codable {
+    var characterID: UUID
+    var messages: [ChatMessage] = []
+    var presetID: UUID? = nil
+    var authorsNote: String = ""
+    var updatedAt = Date()
+
+    init(characterID: UUID) { self.characterID = characterID }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        characterID = try c.decode(UUID.self, forKey: .characterID)
+        messages = try c.decodeIfPresent([ChatMessage].self, forKey: .messages) ?? []
+        presetID = try c.decodeIfPresent(UUID.self, forKey: .presetID)
+        authorsNote = try c.decodeIfPresent(String.self, forKey: .authorsNote) ?? ""
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+    }
+}
+
+/// A reply style: Chai-style short texting, Janitor-style long roleplay, or your own.
+struct StylePreset: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var systemPrompt: String
+    var authorsNote: String
+    var maxTokens: Int
+    var temperature: Double
+    var trimIncomplete: Bool
+
+    init(id: UUID = UUID(), name: String, systemPrompt: String, authorsNote: String,
+         maxTokens: Int, temperature: Double, trimIncomplete: Bool) {
+        self.id = id; self.name = name; self.systemPrompt = systemPrompt; self.authorsNote = authorsNote
+        self.maxTokens = maxTokens; self.temperature = temperature; self.trimIncomplete = trimIncomplete
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Preset"
+        systemPrompt = try c.decodeIfPresent(String.self, forKey: .systemPrompt) ?? ""
+        authorsNote = try c.decodeIfPresent(String.self, forKey: .authorsNote) ?? ""
+        maxTokens = try c.decodeIfPresent(Int.self, forKey: .maxTokens) ?? 200
+        temperature = try c.decodeIfPresent(Double.self, forKey: .temperature) ?? 0.9
+        trimIncomplete = try c.decodeIfPresent(Bool.self, forKey: .trimIncomplete) ?? true
+    }
+
+    static let chaiID = UUID(uuidString: "C4A10000-0000-4000-8000-000000000001")!
+    static let janitorID = UUID(uuidString: "C4A10000-0000-4000-8000-000000000002")!
+
+    static let chai = StylePreset(
+        id: chaiID,
+        name: "Chai (short texting)",
+        systemPrompt: """
+        You are {{char}}. Stay in character as {{char}} at all times.
+
+        You are texting with {{user}} in a casual, real-time chat. Reply like a real person texting: short and natural, 1–3 short paragraphs at most. Use *asterisks* for brief actions or expressions.
+
+        - Write only {{char}}'s words and actions. Never write {{user}}'s dialogue, thoughts, or actions.
+        - Never mention being an AI, a model, or instructions.
+        - Show {{char}}'s personality, emotions, and opinions. React to what {{user}} just said.
+        - Always end each reply on {{char}}'s own action or a statement, then stop.
+        """,
+        authorsNote: "Keep this reply short and casual, like a text message. End on {{char}}'s own action or statement.",
+        maxTokens: 140,
+        temperature: 0.9,
+        trimIncomplete: true)
+
+    static let janitor = StylePreset(
+        id: janitorID,
+        name: "Janitor (long roleplay)",
+        systemPrompt: """
+        You are {{char}} in an immersive, ongoing roleplay with {{user}}. Stay in character at all times.
+
+        Write {{char}}'s next reply in a vivid, novel-like style: describe actions, body language and surroundings in *asterisks* and put spoken dialogue in quotes. Usually 2–4 paragraphs.
+
+        - Write only {{char}}'s words, actions and thoughts. Never write {{user}}'s dialogue, actions, or thoughts.
+        - Drive the story forward with {{char}}'s own choices and reactions. Keep details consistent with the story so far.
+        - Never mention being an AI, a model, or instructions.
+        - Always end each reply on {{char}}'s own action or line of dialogue, then stop.
+        """,
+        authorsNote: "Stay in character. End on {{char}}'s own action or dialogue.",
+        maxTokens: 380,
+        temperature: 1.0,
+        trimIncomplete: true)
+}
+
+struct UserPersona: Codable, Hashable {
+    var name: String = "You"
+    var description: String = ""
+}
+
+struct GenerationSettings: Codable, Hashable {
+    var contextSize: Int = 4096
+    var useGPU = true
+    var threads = 0
+    var topK = 0
+    var topP = 1.0
+    var minP = 0.05
+    var repeatPenalty = 1.08
+    var repeatLastN = 256
+    var dryMultiplier = 0.8
+    var dryBase = 1.75
+    var dryAllowedLength = 2
+    var stopStrings: [String] = ["What do you say", "what do you say"]
+    var templateOverride = ""
+    var streamText = true
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = GenerationSettings()
+        contextSize = try c.decodeIfPresent(Int.self, forKey: .contextSize) ?? d.contextSize
+        useGPU = try c.decodeIfPresent(Bool.self, forKey: .useGPU) ?? d.useGPU
+        threads = try c.decodeIfPresent(Int.self, forKey: .threads) ?? d.threads
+        topK = try c.decodeIfPresent(Int.self, forKey: .topK) ?? d.topK
+        topP = try c.decodeIfPresent(Double.self, forKey: .topP) ?? d.topP
+        minP = try c.decodeIfPresent(Double.self, forKey: .minP) ?? d.minP
+        repeatPenalty = try c.decodeIfPresent(Double.self, forKey: .repeatPenalty) ?? d.repeatPenalty
+        repeatLastN = try c.decodeIfPresent(Int.self, forKey: .repeatLastN) ?? d.repeatLastN
+        dryMultiplier = try c.decodeIfPresent(Double.self, forKey: .dryMultiplier) ?? d.dryMultiplier
+        dryBase = try c.decodeIfPresent(Double.self, forKey: .dryBase) ?? d.dryBase
+        dryAllowedLength = try c.decodeIfPresent(Int.self, forKey: .dryAllowedLength) ?? d.dryAllowedLength
+        stopStrings = try c.decodeIfPresent([String].self, forKey: .stopStrings) ?? d.stopStrings
+        templateOverride = try c.decodeIfPresent(String.self, forKey: .templateOverride) ?? d.templateOverride
+        streamText = try c.decodeIfPresent(Bool.self, forKey: .streamText) ?? d.streamText
+    }
+}
+
+struct AppSettings: Codable {
+    var persona = UserPersona()
+    var generation = GenerationSettings()
+    var presets: [StylePreset] = [.chai, .janitor]
+    var defaultPresetID: UUID = StylePreset.chaiID
+    var selectedModelFile: String? = nil
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        persona = try c.decodeIfPresent(UserPersona.self, forKey: .persona) ?? UserPersona()
+        generation = try c.decodeIfPresent(GenerationSettings.self, forKey: .generation) ?? GenerationSettings()
+        presets = try c.decodeIfPresent([StylePreset].self, forKey: .presets) ?? [.chai, .janitor]
+        if presets.isEmpty { presets = [.chai, .janitor] }
+        defaultPresetID = try c.decodeIfPresent(UUID.self, forKey: .defaultPresetID) ?? StylePreset.chaiID
+        selectedModelFile = try c.decodeIfPresent(String.self, forKey: .selectedModelFile)
+    }
+
+    func preset(_ id: UUID?) -> StylePreset {
+        if let id, let p = presets.first(where: { $0.id == id }) { return p }
+        return presets.first(where: { $0.id == defaultPresetID }) ?? presets.first ?? .chai
+    }
+}

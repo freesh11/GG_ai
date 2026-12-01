@@ -1,0 +1,124 @@
+import Foundation
+
+/// Turns a character, chat and preset into the message list the model reads.
+struct PromptBuilder {
+    let card: CharacterCard
+    let persona: UserPersona
+    let preset: StylePreset
+    let chatNote: String
+    let kind: TemplateKind
+
+    func macros(_ text: String) -> String {
+        var t = text
+        for (pattern, value) in [("{{char}}", card.name), ("{{user}}", persona.name),
+                                 ("<BOT>", card.name), ("<USER>", persona.name),
+                                 ("<bot>", card.name), ("<user>", persona.name)] {
+            t = t.replacingOccurrences(of: pattern, with: value, options: .caseInsensitive)
+        }
+        return t
+    }
+
+    /// Stop strings that catch the model starting to write the user's turn or leaking template text.
+    var autoStops: [String] {
+        ["\n\(persona.name):", "\n\(persona.name) :", "\nUser:", "\n{{user}}:",
+         "<|im_end|>", "<|eot_id|>", "<|end_of_text|>", "</s>", "[INST]", "<end_of_turn>",
+         "<|start_header_id|>", "<|im_start|>"]
+    }
+
+    func systemText(history: [ChatMessage]) -> String {
+        var parts: [String] = []
+        var sys = preset.systemPrompt
+        let cardSys = card.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cardSys.isEmpty {
+            sys = cardSys.contains("{{original}}")
+                ? cardSys.replacingOccurrences(of: "{{original}}", with: sys)
+                : sys + "\n\n" + cardSys
+        }
+        parts.append(sys)
+
+        var charBlock = "[\(card.name)]\n"
+        if !card.description.isEmpty { charBlock += card.description + "\n" }
+        if !card.personality.isEmpty { charBlock += "\nPersonality: " + card.personality + "\n" }
+        if !card.scenario.isEmpty { charBlock += "\nScenario: " + card.scenario + "\n" }
+        parts.append(charBlock)
+
+        if !persona.description.isEmpty {
+            parts.append("[\(persona.name)]\n" + persona.description)
+        }
+
+        let lore = activeLore(history: history)
+        if !lore.isEmpty { parts.append("[World info]\n" + lore.joined(separator: "\n")) }
+
+        let ex = card.exampleMessages
+            .replacingOccurrences(of: "<START>", with: "---", options: .caseInsensitive)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ex.isEmpty {
+            parts.append("[Example dialogue — shows {{char}}'s style only, not part of the story]\n" + ex)
+        }
+        return macros(parts.joined(separator: "\n\n"))
+    }
+
+    func activeLore(history: [ChatMessage]) -> [String] {
+        let recent = history.suffix(6).map { $0.text.lowercased() }.joined(separator: "\n")
+        return card.lorebook.filter { e in
+            guard e.enabled, !e.content.isEmpty else { return false }
+            if e.constant { return true }
+            return e.keys.contains { k in
+                let key = k.trimmingCharacters(in: .whitespaces).lowercased()
+                return !key.isEmpty && recent.contains(key)
+            }
+        }.map(\.content)
+    }
+
+    var noteText: String {
+        let pieces = [preset.authorsNote, card.postHistoryInstructions, chatNote]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return macros(pieces.joined(separator: "\n"))
+    }
+
+    /// Builds the message list. `history` must not include the reply being generated.
+    func messages(history: [ChatMessage]) -> [PromptMessage] {
+        var out: [PromptMessage] = [PromptMessage(role: "system", content: systemText(history: history))]
+        for m in history {
+            let role = m.role == .user ? "user" : "assistant"
+            let content = macros(m.text)
+            // Merge consecutive same-role messages; many templates require alternating turns.
+            if let last = out.last, last.role == role, out.count > 1 {
+                out[out.count - 1].content += "\n\n" + content
+            } else {
+                out.append(PromptMessage(role: role, content: content))
+            }
+        }
+        // Some templates need the first non-system turn to be the user.
+        if out.count > 1, out[1].role == "assistant", kind == .mistral || kind == .gemma {
+            out.insert(PromptMessage(role: "user", content: "(The chat begins.)"), at: 1)
+        }
+        let note = noteText
+        if !note.isEmpty {
+            switch kind {
+            case .chatml, .llama3:
+                out.append(PromptMessage(role: "system", content: note))
+            default:
+                if let idx = out.lastIndex(where: { $0.role == "user" }), idx > 0 {
+                    out[idx].content += "\n\n[\(note)]"
+                } else {
+                    out[0].content += "\n\n" + note
+                }
+            }
+        }
+        return out
+    }
+
+    /// Cleans up a finished reply.
+    func clean(_ raw: String, trim: Bool) -> String {
+        var t = raw
+        // Drop a leading "Name:" the model sometimes adds.
+        for prefix in ["\(card.name):", "\(card.name) :"] where t.trimmingCharacters(in: .whitespaces).hasPrefix(prefix) {
+            t = String(t.trimmingCharacters(in: .whitespaces).dropFirst(prefix.count))
+        }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trim { t = TextUtil.trimIncomplete(t) }
+        return t
+    }
+}

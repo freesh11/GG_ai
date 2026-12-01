@@ -1,0 +1,8 @@
+Frameworks/
+Ember.xcodeproj/
+build/
+Payload/
+*.ipa
+*.zip
+llama_tmp/
+.DS_Store
