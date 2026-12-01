@@ -77,7 +77,7 @@ struct PromptBuilder {
         var core = card.personality.trimmingCharacters(in: .whitespacesAndNewlines)
         if core.isEmpty { core = PromptBuilder.leadingSentences(card.description, maxChars: 320) }
         guard !core.isEmpty else { return "" }
-        return "Stay true to who {{char}} is from the start, no matter how long the chat goes: \(core)"
+        return "Keep {{char}}'s personality and way of talking (but follow the scene as it is now): \(core)"
     }
 
     static func leadingSentences(_ text: String, maxChars: Int) -> String {
@@ -92,8 +92,19 @@ struct PromptBuilder {
         return cut + "…"
     }
 
-    var noteText: String {
-        let pieces = [anchorCharacter ? characterAnchor : "", preset.authorsNote, card.postHistoryInstructions, chatNote]
+    /// Points the model at what you just wrote, so it follows the scene instead of its own plan.
+    /// Goes last, right before the reply, where small models pay the most attention.
+    func sceneFocus(history: [ChatMessage]) -> String {
+        guard let last = history.last, last.role == .user else { return "" }
+        var text = last.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "" }
+        if text.count > 500 { text = String(text.prefix(500)) + "…" }
+        return "What just happened — {{user}}: \"\(text)\". This happened exactly as written, including anything it says {{char}} does. Continue the scene right from there as {{char}}; don't ignore, undo or contradict it."
+    }
+
+    func noteText(history: [ChatMessage]) -> String {
+        let pieces = [anchorCharacter ? characterAnchor : "", preset.authorsNote, card.postHistoryInstructions, chatNote,
+                      sceneFocus(history: history)]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return macros(pieces.joined(separator: "\n"))
@@ -116,7 +127,7 @@ struct PromptBuilder {
         if out.count > 1, out[1].role == "assistant", kind == .mistral || kind == .gemma {
             out.insert(PromptMessage(role: "user", content: "(The chat begins.)"), at: 1)
         }
-        let note = includeNote ? noteText : ""
+        let note = includeNote ? noteText(history: history) : ""
         if !note.isEmpty {
             switch kind {
             case .chatml, .llama3:

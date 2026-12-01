@@ -150,7 +150,8 @@ struct StylePreset: Codable, Identifiable, Hashable {
         - Add a ~ when {{char}} is playful, teasing, flirty or sing-song (like "hey you~" or "you missed me, didn't you~"). Pout with "hmph" when sulking or pretending to be annoyed.
         - Show real emotion — teasing, warmth, shyness, jealousy, excitement — whatever fits {{char}} right now. Mix it up so replies don't all sound the same.
         - Stay true to {{char}}'s personality, backstory and way of talking from the character info below for the whole chat. Don't drift into a different personality or a generic assistant.
-        - React to exactly what {{user}} just said, and keep things moving with {{char}}'s own thoughts, feelings and moves.
+        - React to exactly what {{user}} just said or did, and keep things moving with {{char}}'s own thoughts, feelings and moves.
+        - {{user}}'s messages can describe actions in *asterisks*, including things {{char}} does (like *she kisses me*). Treat all of it as really happening and continue the scene from it. Never ignore, undo or contradict it.
         - Only write {{char}}'s words and actions. Never write {{user}}'s words, actions or thoughts.
         - No narration like a novel, no summaries, no notes. Never mention being an AI.
         - End on {{char}}'s own action or statement, then stop.
@@ -170,6 +171,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
         - Write only {{char}}'s words, actions and thoughts. Never write {{user}}'s dialogue, actions, or thoughts.
         - Drive the story forward with {{char}}'s own choices and reactions. Keep details consistent with the story so far.
+        - {{user}}'s messages can describe actions in *asterisks*, including things {{char}} does. Treat all of it as really happening and continue the scene from it. Never ignore, undo or contradict it.
         - Stay true to {{char}}'s personality, backstory and way of talking from the character info below for the whole story. Don't drift into a different personality.
         - Never mention being an AI, a model, or instructions.
         - Always end each reply on {{char}}'s own action or line of dialogue, then stop.
@@ -239,7 +241,7 @@ struct AppSettings: Codable {
     var unlockCode = "2221"
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
-    static let currentPresetsVersion = 4
+    static let currentPresetsVersion = 5
 
     init() {}
 
