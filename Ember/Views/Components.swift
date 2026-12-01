@@ -13,7 +13,7 @@ struct AvatarView: View {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 ZStack {
-                    LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    LinearGradient(colors: [Theme.scarlet, Theme.violet], startPoint: .topLeading, endPoint: .bottomTrailing)
                     Text(String(name.prefix(1)).uppercased())
                         .font(.system(size: size * 0.45, weight: .bold))
                         .foregroundStyle(.white)

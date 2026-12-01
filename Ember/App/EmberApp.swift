@@ -11,7 +11,7 @@ struct EmberApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(models)
-                .tint(.orange)
+                .tint(Theme.scarlet)
                 .onChange(of: scenePhase) { _, phase in
                     if phase != .active { store.flush() }
                     if phase == .active { models.refresh() }
@@ -33,18 +33,31 @@ struct RootView: View {
         ZStack {
             if showChats {
                 TabView(selection: $tab) {
-                    CharacterListView(openModels: { tab = 1 }, lock: { unlocked = false })
+                    CharacterListView(openModels: { tab = 1 }, lock: {
+                        withAnimation(.easeInOut(duration: 0.45)) { unlocked = false }
+                    })
                         .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right.fill") }
+                        .glassTabBar()
                         .tag(0)
                     ModelsView()
                         .tabItem { Label("Models", systemImage: "cpu") }
+                        .glassTabBar()
                         .tag(1)
                     SettingsView()
                         .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
+                        .glassTabBar()
                         .tag(2)
                 }
+                .preferredColorScheme(.dark)
+                .transition(.blurFade)
+                .zIndex(1)
             } else {
-                CalculatorView(code: store.settings.unlockCode) { unlocked = true }
+                CalculatorView(code: store.settings.unlockCode) {
+                    // Calculator blurs away while the chats come into focus.
+                    withAnimation(.easeInOut(duration: 0.55)) { unlocked = true }
+                }
+                .transition(.blurFade)
+                .zIndex(0)
             }
             // Covers the chats in the app switcher and when the app isn't in front.
             if showChats && scenePhase != .active && !store.settings.unlockCode.isEmpty {
@@ -52,6 +65,7 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
+            // Instant (no animation) so nothing private is visible while leaving.
             if phase == .background { unlocked = false }
         }
         .task(id: showChats) {

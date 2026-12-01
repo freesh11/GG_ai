@@ -31,7 +31,7 @@ struct ModelsView: View {
                                 }
                                 Spacer()
                                 if store.settings.selectedModelFile == f.name {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange)
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
                                 }
                             }
                         }
@@ -105,6 +105,8 @@ struct ModelsView: View {
                     }
                 }
             }
+            .spaceBackground()
+            .glassNavBar()
             .navigationTitle("Models")
             .refreshable { models.refresh() }
             .sheet(isPresented: $showImporter, onDismiss: importPicked) {

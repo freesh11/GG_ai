@@ -25,7 +25,7 @@ struct CharacterEditorView: View {
                                     AvatarView(characterID: card.id, name: card.name, size: 96)
                                 }
                                 Image(systemName: "camera.circle.fill").font(.title2)
-                                    .foregroundStyle(.white, .orange)
+                                    .foregroundStyle(.white, Theme.scarlet)
                             }
                         }
                         Spacer()
@@ -90,6 +90,7 @@ struct CharacterEditorView: View {
                     Section("Creator notes") { Text(card.creatorNotes).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
+            .spaceBackground()
             .navigationTitle(store.character(card.id) == nil ? "New Character" : "Edit Character")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

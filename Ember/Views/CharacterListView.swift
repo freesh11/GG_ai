@@ -24,14 +24,16 @@ struct CharacterListView: View {
                     Section {
                         Button(action: openModels) {
                             Label("Pick or download a model first", systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Theme.scarlet)
                         }
                     }
+                    .glassRow()
                 }
                 ForEach(store.sortedCharacters) { card in
                     NavigationLink(value: card.id) {
                         row(card)
                     }
+                    .glassRow()
                     .swipeActions {
                         Button(role: .destructive) { pendingDelete = card } label: { Label("Delete", systemImage: "trash") }
                         Button { editing = card } label: { Label("Edit", systemImage: "pencil") }.tint(.gray)
@@ -51,6 +53,8 @@ struct CharacterListView: View {
                     }
                 }
             }
+            .spaceBackground()
+            .glassNavBar()
             .navigationTitle("Chats")
             .navigationDestination(for: UUID.self) { id in
                 ChatView(characterID: id, store: store, models: models)
@@ -110,6 +114,8 @@ struct CharacterListView: View {
     private func row(_ card: CharacterCard) -> some View {
         HStack(spacing: 12) {
             AvatarView(characterID: card.id, name: card.name, size: 52)
+                .overlay(Circle().stroke(Theme.accentGradient, lineWidth: 2))
+                .shadow(color: Theme.scarlet.opacity(0.45), radius: 8)
             VStack(alignment: .leading, spacing: 3) {
                 Text(card.name).font(.headline)
                 Text(preview(card))

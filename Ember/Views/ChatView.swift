@@ -58,6 +58,11 @@ struct ChatView: View {
                                            onContinue: { controller.continueLast() },
                                            onEdit: { editingMessage = msg },
                                            onDelete: { delete(msg) })
+                                // Your messages slide up; replies fade in where the typing bubble was.
+                                .transition(msg.role == .user
+                                            ? AnyTransition.asymmetric(insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity),
+                                                                       removal: AnyTransition.opacity)
+                                            : AnyTransition.opacity)
                             }
                         }
                         if controller.isGenerating,
@@ -71,6 +76,7 @@ struct ChatView: View {
                     .padding(.top, 12)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: chat.messages.count)
                 .onChange(of: chat.messages.count) { _, _ in scrollDown(proxy) }
                 .onChange(of: controller.streamingText) { _, _ in scrollDown(proxy, animated: false) }
                 .onChange(of: inputFocused) { _, focused in
@@ -81,17 +87,20 @@ struct ChatView: View {
 
             if let err = controller.errorMessage {
                 HStack(alignment: .top) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.scarlet)
                     Text(err).font(.footnote)
                     Spacer()
                     Button { controller.errorMessage = nil } label: { Image(systemName: "xmark") }
                 }
                 .padding(10)
-                .background(.orange.opacity(0.12))
+                .background(.ultraThinMaterial)
             }
 
             inputBar
         }
+        .background { SpaceBackground() }
+        .glassNavBar()
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -134,7 +143,7 @@ struct ChatView: View {
             AvatarView(characterID: card.id, name: card.name, size: 32)
             VStack(alignment: .leading, spacing: 4) {
                 if let text = controller.streamingText, !text.isEmpty {
-                    Text(RPText.attributed(text, actionColor: .secondary))
+                    Text(RPText.attributed(text, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85)))
                 } else {
                     TypingDots()
                 }
@@ -143,7 +152,7 @@ struct ChatView: View {
                 }
             }
             .padding(12)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+            .glassBubble()
             Spacer(minLength: 40)
         }
     }
@@ -155,7 +164,8 @@ struct ChatView: View {
                 .focused($inputFocused)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.cardBorder))
             if controller.isGenerating {
                 Button { controller.stop() } label: {
                     Image(systemName: "stop.circle.fill").font(.system(size: 32))
@@ -169,13 +179,15 @@ struct ChatView: View {
                     Image(systemName: input.isEmpty ? "ellipsis.bubble.fill" : "arrow.up.circle.fill")
                         .font(.system(size: input.isEmpty ? 24 : 32))
                         .frame(width: 34, height: 34)
+                        .foregroundStyle(Theme.accentGradient)
+                        .shadow(color: Theme.scarlet.opacity(0.5), radius: 6)
                 }
                 .accessibilityLabel(input.isEmpty ? "Let them keep talking" : "Send")
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(.bar)
+        .background(.ultraThinMaterial)
     }
 
     private func chatMenu(card: CharacterCard, chat: Chat) -> some View {
@@ -254,17 +266,18 @@ struct MessageRow: View {
                 Text(RPText.attributed(displayText, actionColor: .white.opacity(0.8)))
                     .foregroundStyle(.white)
                     .padding(12)
-                    .background(Color.orange, in: RoundedRectangle(cornerRadius: 18))
+                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: Theme.scarlet.opacity(0.35), radius: 8, y: 2)
                     .contextMenu { menu }
             }
         } else {
             HStack(alignment: .top, spacing: 8) {
                 AvatarView(characterID: card.id, name: card.name, size: 32)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(RPText.attributed(displayText, actionColor: .secondary))
+                    Text(RPText.attributed(displayText, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85)))
                         .textSelection(.enabled)
                         .padding(12)
-                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                        .glassBubble()
                         .contextMenu { menu }
                     if isLast && !busy {
                         HStack(spacing: 18) {
@@ -307,7 +320,7 @@ struct TypingDots: View {
                 Circle().frame(width: 7, height: 7).opacity(phase == i ? 1 : 0.3)
             }
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.accentGradient)
         .padding(.vertical, 4)
         .onReceive(timer) { _ in phase = (phase + 1) % 3 }
     }

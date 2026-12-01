@@ -116,6 +116,8 @@ struct SettingsView: View {
                     }
                 }
             }
+            .spaceBackground()
+            .glassNavBar()
             .navigationTitle("Settings")
             .onAppear { stopText = store.settings.generation.stopStrings.joined(separator: "\n") }
         }
@@ -164,6 +166,7 @@ struct PresetEditor: View {
                 Text("Sent right before every reply. Short instructions here work best on small models, e.g. how replies should end.")
             }
         }
+        .spaceBackground()
         .navigationTitle(preset.name)
         .navigationBarTitleDisplayMode(.inline)
     }
