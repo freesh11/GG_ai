@@ -84,8 +84,11 @@ final class LlamaEngine: @unchecked Sendable {
     private let infoLock = NSLock()
     private static var backendReady = false
 
-    private(set) var loadedPath: String?
-    private(set) var loadedContextSize: Int = 0
+    private(set) var loadedPath: String? {
+        get { infoLock.lock(); defer { infoLock.unlock() }; return _loadedPath }
+        set { infoLock.lock(); _loadedPath = newValue; infoLock.unlock() }
+    }
+    private var _loadedPath: String?
 
     // MARK: Loading
 
@@ -130,7 +133,6 @@ final class LlamaEngine: @unchecked Sendable {
             }
             self.cachedTokens = []
             self.loadedPath = path
-            self.loadedContextSize = Int(llama_n_ctx(c))
         }
     }
 
@@ -146,7 +148,6 @@ final class LlamaEngine: @unchecked Sendable {
         cachedTokens = []
         builtInTemplate = nil
         loadedPath = nil
-        loadedContextSize = 0
     }
 
     // MARK: Prompt helpers (call on queue)

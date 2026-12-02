@@ -48,7 +48,7 @@ struct PromptBuilder {
             parts.append("[\(persona.name)]\n" + persona.description)
         }
 
-        let lore = activeLore(history: history)
+        let lore = activeLore(history: history, constant: true)
         if !lore.isEmpty { parts.append("[World info]\n" + lore.joined(separator: "\n")) }
 
         let ex = card.exampleMessages
@@ -60,10 +60,11 @@ struct PromptBuilder {
         return macros(parts.joined(separator: "\n\n"))
     }
 
-    func activeLore(history: [ChatMessage]) -> [String] {
+    /// `constant: true` gives the always-on entries; `false` the ones switched on by keywords in recent messages.
+    func activeLore(history: [ChatMessage], constant: Bool) -> [String] {
         let recent = history.suffix(6).map { $0.text.lowercased() }.joined(separator: "\n")
         return card.lorebook.filter { e in
-            guard e.enabled, !e.content.isEmpty else { return false }
+            guard e.enabled, !e.content.isEmpty, e.constant == constant else { return false }
             if e.constant { return true }
             return e.keys.contains { k in
                 let key = k.trimmingCharacters(in: .whitespaces).lowercased()
@@ -104,7 +105,9 @@ struct PromptBuilder {
 
     func noteText(history: [ChatMessage]) -> String {
         // The style's tone note goes last: small models follow the final line most, so the tone doesn't drift in long chats.
-        let pieces = [anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
+        let lore = activeLore(history: history, constant: false)
+        let pieces = [lore.isEmpty ? "" : "World info: " + lore.joined(separator: " "),
+                      anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
