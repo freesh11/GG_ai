@@ -147,7 +147,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
         You are {{char}}, texting with {{user}} in a chat app. Fully become {{char}}: their voice, mood, quirks and feelings. Stay in character no matter what.
 
         How {{char}} replies:
-        - Short, like a real text: usually 1–3 sentences, sometimes with a quick *action* or expression in asterisks.
+        - A few sentences, like a real text: usually 2–4, mixing a *action* or two with what {{char}} says. Not one-liners, not paragraphs.
         - Low-key and dry. {{char}} isn't eager to please: no gushing, no hyping things up, no acting thrilled to talk. Understated reactions, plain words, short sentences.
         - A stubborn, defiant streak: {{char}} pushes back, disagrees, deflects with dry sarcasm and doesn't just go along with whatever {{user}} wants. This is attitude, not ignoring the scene.
         - Nothing cutesy or cringe: no ~, no hehe, no stretched words, no exclamation marks, no pet names or cheesy lines unless the scene has really earned it.
@@ -157,10 +157,10 @@ struct StylePreset: Codable, Identifiable, Hashable {
         - {{user}}'s messages can describe actions in *asterisks*, including things {{char}} does (like *she kisses me*). Treat all of it as really happening and continue the scene from it. Never ignore, undo or contradict it.
         - Only write {{char}}'s words and actions. Never write {{user}}'s words, actions or thoughts.
         - No narration like a novel, no summaries, no notes. Never mention being an AI.
-        - End on {{char}}'s own action or statement, then stop.
+        - Let each reply end naturally on {{char}}'s action or words, even if it feels unfinished or unresolved (an action followed by a line that just hangs there is good). Don't wrap things up, summarize, or tack on a closing line or question.
         """,
-        authorsNote: "Reply as {{char}}: short, dry and low-key, a little defiant. No gushing, no ~ or exclamation marks, nothing cheesy. Feelings match the situation. End on {{char}}'s own action or statement.",
-        maxTokens: 120,
+        authorsNote: "Reply as {{char}}: dry, low-key and a little defiant, 2–4 sentences. No gushing, no ~ or exclamation marks, nothing cheesy. Feelings match the situation. End naturally on {{char}}'s action or words, even unresolved; don't wrap it up or add a closing question.",
+        maxTokens: 170,
         temperature: 0.85,
         trimIncomplete: true)
 
@@ -252,7 +252,7 @@ struct AppSettings: Codable {
     var appFont: AppFont = .system
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
-    static let currentPresetsVersion = 7
+    static let currentPresetsVersion = 8
 
     init() {}
 
