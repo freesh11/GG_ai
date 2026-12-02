@@ -51,7 +51,7 @@ struct CalculatorView: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }
-        .background(Color(red: 0.16, green: 0.2, blue: 0.27).ignoresSafeArea())
+        .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
     }
 
