@@ -40,6 +40,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var unlocked = false
     @State private var tab = 0
+    @ObservedObject private var updater = AppUpdater.shared
 
     private var showChats: Bool { unlocked || store.settings.unlockCode.isEmpty }
 
@@ -47,7 +48,7 @@ struct RootView: View {
         ZStack {
             if showChats {
                 TabView(selection: $tab) {
-                    CharacterListView(openModels: { tab = 1 }, lock: {
+                    CharacterListView(openModels: { tab = 1 }, openSettings: { tab = 2 }, lock: {
                         withAnimation(.easeInOut(duration: 0.45)) { unlocked = false }
                     })
                         .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right.fill") }
@@ -59,6 +60,7 @@ struct RootView: View {
                         .tag(1)
                     SettingsView()
                         .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
+                        .badge(updater.updateAvailable ? 1 : 0)
                         .glassTabBar()
                         .tag(2)
                 }
@@ -92,7 +94,10 @@ struct RootView: View {
         .onAppear { store.settings.appFont.applyToNavigationBars() }
         .task(id: showChats) {
             // Start loading the model as soon as the chats open, so the first reply doesn't wait for it.
-            if showChats { ChatController.preload(store: store, models: models) }
+            if showChats {
+                ChatController.preload(store: store, models: models)
+                await AppUpdater.shared.checkForUpdate()
+            }
         }
         .onChange(of: store.settings.unlockCode) { _, _ in
             // The code can only be changed from inside the chats, so stay unlocked while editing it.

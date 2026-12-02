@@ -6,7 +6,9 @@ struct CharacterListView: View {
     @EnvironmentObject var store: DataStore
     @EnvironmentObject var models: ModelManager
     var openModels: () -> Void
+    var openSettings: () -> Void = {}
     var lock: () -> Void = {}
+    @ObservedObject private var updater = AppUpdater.shared
 
     @State private var path: [UUID] = []
     @State private var showImporter = false
@@ -35,6 +37,16 @@ struct CharacterListView: View {
                     Section {
                         Button(action: openModels) {
                             Label("Pick or download a model first", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Theme.scarlet)
+                        }
+                    }
+                    .glassRow()
+                }
+                if updater.updateAvailable, let latest = updater.latestBuild {
+                    Section {
+                        Button(action: openSettings) {
+                            Label("Build \(latest) is out (you have \(updater.installedBuild)). Tap to update.",
+                                  systemImage: "arrow.down.circle.fill")
                                 .foregroundStyle(Theme.scarlet)
                         }
                     }

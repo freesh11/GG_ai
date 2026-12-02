@@ -19,6 +19,9 @@ struct UpdateSection: View {
     var body: some View {
         Section {
             LabeledContent("Installed", value: updater.currentBuild)
+            if let latest = updater.latestBuild {
+                LabeledContent("Latest on GitHub", value: updater.updateAvailable ? "build \(latest), new" : "build \(latest), up to date")
+            }
             Button { picking = .p12 } label: { checkRow("Certificate (.p12)", done: updater.hasP12) }
             Button { picking = .profile } label: { checkRow("Provisioning profile", done: updater.hasProfile) }
             SecureField("Certificate password", text: Binding(get: { updater.password }, set: { updater.password = $0 }))

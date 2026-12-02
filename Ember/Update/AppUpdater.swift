@@ -44,6 +44,34 @@ final class AppUpdater: ObservableObject {
         refreshCertificateState()
     }
 
+    /// Newest build published on GitHub, once checked.
+    @Published private(set) var latestBuild: Int? = nil
+    private var lastCheck: Date?
+
+    var installedBuild: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
+    var updateAvailable: Bool { (latestBuild ?? 0) > installedBuild }
+
+    /// Reads the build number from the "latest" release notes ("Build 25, from …"). Quiet on failure.
+    /// At most every 15 minutes, well inside GitHub's 60 requests an hour without sign-in.
+    func checkForUpdate() async {
+        if let lastCheck, Date().timeIntervalSince(lastCheck) < 15 * 60 { return }
+        lastCheck = Date()
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/freesh11/GG_ai/releases/tags/latest")!,
+                             cachePolicy: .reloadIgnoringLocalCacheData)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        guard let result = try? await URLSession.shared.data(for: req),
+              (result.1 as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: result.0) as? [String: Any],
+              let notes = json["body"] as? String,
+              let build = AppUpdater.buildNumber(in: notes) else { return }
+        latestBuild = build
+    }
+
+    nonisolated static func buildNumber(in notes: String) -> Int? {
+        guard let r = notes.range(of: #"Build \d+"#, options: .regularExpression) else { return nil }
+        return Int(notes[r].dropFirst("Build ".count))
+    }
+
     var currentBuild: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (build \(info?["CFBundleVersion"] as? String ?? "?"))"
