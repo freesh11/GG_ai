@@ -105,6 +105,7 @@ struct ChatView: View {
             inputBar
         }
         .background { SpaceBackground() }
+        .toolbar(.hidden, for: .tabBar)
         .glassNavBar()
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
@@ -177,7 +178,7 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: "sparkles")
                         .font(.system(size: 20))
-                        .frame(width: 30, height: 34)
+                        .frame(width: 30, height: 42)
                         .foregroundStyle(Theme.accentGradient)
                 }
                 .accessibilityLabel("Suggest my reply")
@@ -192,7 +193,7 @@ struct ChatView: View {
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
             if controller.isGenerating {
                 Button { controller.stop() } label: {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 32))
+                    Image(systemName: "stop.circle.fill").font(.system(size: 32)).frame(height: 42)
                 }
             } else {
                 Button {
@@ -202,7 +203,7 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: input.isEmpty ? "ellipsis.bubble.fill" : "arrow.up.circle.fill")
                         .font(.system(size: input.isEmpty ? 24 : 32))
-                        .frame(width: 34, height: 34)
+                        .frame(width: 34, height: 42)
                         .foregroundStyle(Theme.accentGradient)
                         .shadow(color: Theme.scarlet.opacity(0.3), radius: 12)
                 }
@@ -211,7 +212,6 @@ struct ChatView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
     }
 
     private func chatMenu(card: CharacterCard, chat: Chat) -> some View {
