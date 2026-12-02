@@ -77,7 +77,7 @@ struct PromptBuilder {
         var core = card.personality.trimmingCharacters(in: .whitespacesAndNewlines)
         if core.isEmpty { core = PromptBuilder.leadingSentences(card.description, maxChars: 320) }
         guard !core.isEmpty else { return "" }
-        return "Keep {{char}}'s personality and way of talking (but follow the scene as it is now): \(core)"
+        return "Keep {{char}}'s personality (but follow the scene as it is now, and keep the tone set by the style note below): \(core)"
     }
 
     static func leadingSentences(_ text: String, maxChars: Int) -> String {
@@ -103,8 +103,9 @@ struct PromptBuilder {
     }
 
     func noteText(history: [ChatMessage]) -> String {
-        let pieces = [anchorCharacter ? characterAnchor : "", preset.authorsNote, card.postHistoryInstructions, chatNote,
-                      sceneFocus(history: history)]
+        // The style's tone note goes last: small models follow the final line most, so the tone doesn't drift in long chats.
+        let pieces = [anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
+                      sceneFocus(history: history), preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return macros(pieces.joined(separator: "\n"))

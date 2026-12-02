@@ -17,6 +17,7 @@ struct CharacterListView: View {
     @State private var showPhotos = false
     @State private var photoItem: PhotosPickerItem? = nil
     @State private var search = ""
+    @State private var showBrowser = false
     @State private var shareItem: ShareItem? = nil
 
     private var shownCharacters: [CharacterCard] {
@@ -74,7 +75,8 @@ struct CharacterListView: View {
                     } description: {
                         Text("Import a character card (PNG or JSON from Chub or SillyTavern), or make your own.")
                     } actions: {
-                        Button("Import card from Files") { showImporter = true }.buttonStyle(.borderedProminent)
+                        Button("Browse characters") { showBrowser = true }.buttonStyle(.borderedProminent)
+                        Button("Import card from Files") { showImporter = true }
                         Button("Import card from Photos") { showPhotos = true }
                         Button("Create character") { editing = CharacterCard() }
                     }
@@ -84,6 +86,9 @@ struct CharacterListView: View {
             .glassNavBar()
             .navigationTitle("Chats")
             .searchable(text: $search, prompt: "Search characters")
+            .fullScreenCover(isPresented: $showBrowser) {
+                CharacterBrowserView(onOpenChat: { id in path = [id] }).environmentObject(store)
+            }
             .sheet(item: $shareItem) { item in
                 ShareSheet(items: [item.url]).presentationDetents([.medium, .large])
             }
@@ -99,6 +104,7 @@ struct CharacterListView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { showBrowser = true } label: { Label("Browse characters", systemImage: "safari") }
                     Button { showImporter = true } label: { Label("Import card from Files", systemImage: "folder") }
                     Button { showPhotos = true } label: { Label("Import card from Photos", systemImage: "photo") }
                     Button { editing = CharacterCard() } label: { Label("New character", systemImage: "plus") }
@@ -187,12 +193,7 @@ struct CharacterListView: View {
         var added: [UUID] = []
         for (name, job) in jobs {
             do {
-                let r = try job()
-                var card = r.card
-                card.presetID = nil
-                store.upsert(card)
-                if let png = r.avatarPNG { store.setAvatar(png, for: card.id) }
-                added.append(card.id)
+                added.append(store.addImported(try job()))
             } catch {
                 errors.append(jobs.count > 1 ? "\(name): \(error.localizedDescription)" : error.localizedDescription)
             }

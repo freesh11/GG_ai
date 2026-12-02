@@ -159,6 +159,16 @@ final class DataStore: ObservableObject {
         }
     }
 
+    /// Adds an imported card (and its picture) as a new character. Returns its id.
+    @discardableResult
+    func addImported(_ r: CardImporter.Result) -> UUID {
+        var card = r.card
+        card.presetID = nil
+        upsert(card)
+        if let png = r.avatarPNG { setAvatar(png, for: card.id) }
+        return card.id
+    }
+
     func togglePin(_ id: UUID) {
         guard var c = character(id) else { return }
         c.pinned.toggle()
