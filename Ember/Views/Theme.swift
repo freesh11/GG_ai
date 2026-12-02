@@ -55,7 +55,7 @@ struct StarfieldView: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
-            Canvas { ctx, size in
+            Canvas(rendersAsynchronously: true) { ctx, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
                 drawGlows(&ctx, size: size, t: t)
                 for (index, star) in Star.all.enumerated() {
@@ -161,8 +161,8 @@ struct ShootingStarsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { timeline in
-            Canvas { ctx, size in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
+            Canvas(rendersAsynchronously: true) { ctx, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
                 for index in 0..<2 {
                     let cycle = index == 0 ? 7.3 : 11.9

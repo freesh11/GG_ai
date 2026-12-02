@@ -373,21 +373,22 @@ struct MessageRow: View {
 }
 
 struct TypingDots: View {
-    @State private var phase = 0
-    let timer = Timer.publish(every: 0.35, on: .main, in: .common).autoconnect()
+    // Phase comes from the clock, so parent redraws can't restart or double up the beat.
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<3) { i in
-                Circle().frame(width: 7, height: 7)
-                    .opacity(phase == i ? 1 : 0.35)
-                    .scaleEffect(phase == i ? 1.15 : 0.85)
-                    .offset(y: phase == i ? -2 : 0)
+        TimelineView(.periodic(from: .now, by: 0.35)) { timeline in
+            let phase = Int(timeline.date.timeIntervalSinceReferenceDate / 0.35) % 3
+            HStack(spacing: 4) {
+                ForEach(0..<3) { i in
+                    Circle().frame(width: 7, height: 7)
+                        .opacity(phase == i ? 1 : 0.35)
+                        .scaleEffect(phase == i ? 1.15 : 0.85)
+                        .offset(y: phase == i ? -2 : 0)
+                }
             }
+            .animation(.easeInOut(duration: 0.35), value: phase)
         }
-        .animation(.easeInOut(duration: 0.35), value: phase)
         .foregroundStyle(Theme.accentGradient)
         .padding(.vertical, 4)
-        .onReceive(timer) { _ in phase = (phase + 1) % 3 }
     }
 }
 

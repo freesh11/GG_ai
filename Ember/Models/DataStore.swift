@@ -112,9 +112,20 @@ final class DataStore: ObservableObject {
     /// Bumped when avatars change so views reload images.
     @Published var avatarVersion = 0
 
+    // Avatars are drawn in every chat row and redrawn on every streamed word, so decode each file once, shrunk to avatar size.
+    private let avatarCache = NSCache<NSString, UIImage>()
+    private var avatarMissing = Set<String>()
+
     func avatarImage(_ id: UUID) -> UIImage? {
-        _ = avatarVersion
-        return UIImage(contentsOfFile: avatarURL(id).path)
+        let key = "\(id.uuidString)-\(avatarVersion)"
+        if let hit = avatarCache.object(forKey: key as NSString) { return hit }
+        if avatarMissing.contains(key) { return nil }
+        guard let full = UIImage(contentsOfFile: avatarURL(id).path) else { avatarMissing.insert(key); return nil }
+        // 300px on the short side covers the largest avatar (96pt at 3x).
+        let scale = min(1, 300 / max(1, min(full.size.width, full.size.height)))
+        let img = full.preparingThumbnail(of: CGSize(width: full.size.width * scale, height: full.size.height * scale)) ?? full
+        avatarCache.setObject(img, forKey: key as NSString)
+        return img
     }
 
     // MARK: Chats
