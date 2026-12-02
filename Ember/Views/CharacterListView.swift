@@ -68,6 +68,7 @@ struct CharacterListView: View {
                     }
                 }
             }
+            .listRowSpacing(10)
             .overlay {
                 if store.characters.isEmpty {
                     ContentUnavailableView {
@@ -149,10 +150,10 @@ struct CharacterListView: View {
     }
 
     private func row(_ card: CharacterCard) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             AvatarView(characterID: card.id, name: card.name, size: 52)
-                .overlay(Circle().stroke(Theme.accentGradient, lineWidth: 2))
-                .shadow(color: Theme.scarlet.opacity(0.45), radius: 8)
+                .overlay(Circle().stroke(Theme.accentGradient, lineWidth: 1.5))
+                .shadow(color: Theme.scarlet.opacity(0.28), radius: 12)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     Text(card.name).font(store.settings.appFont.font(.headline))
@@ -166,7 +167,7 @@ struct CharacterListView: View {
                     .lineLimit(2)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
     }
 
     private func preview(_ card: CharacterCard) -> String {

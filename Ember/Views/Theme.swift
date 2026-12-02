@@ -6,8 +6,8 @@ enum Theme {
     static let scarlet = Color(red: 1.0, green: 0.18, blue: 0.33)
     static let crimson = Color(red: 0.72, green: 0.06, blue: 0.22)
     static let violet = Color(red: 0.55, green: 0.32, blue: 1.0)
-    static let card = Color.white.opacity(0.07)
-    static let cardBorder = Color.white.opacity(0.10)
+    static let card = Color.white.opacity(0.06)
+    static let cardBorder = Color.white.opacity(0.06)
 
     static let userBubble = LinearGradient(colors: [scarlet, crimson], startPoint: .topLeading, endPoint: .bottomTrailing)
     static let accentGradient = LinearGradient(colors: [scarlet, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -167,15 +167,15 @@ struct ShootingStarsView: View {
                 for index in 0..<2 {
                     let cycle = index == 0 ? 7.3 : 11.9
                     let k = t.truncatingRemainder(dividingBy: cycle)
-                    guard k < 0.85 else { continue }
-                    let p = k / 0.85
+                    guard k < 1.5 else { continue }
+                    let p = k / 1.5
                     let travel = size.width * 0.55
                     let start = CGPoint(x: size.width * (0.62 + 0.3 * CGFloat(index)), y: size.height * (0.08 + 0.22 * CGFloat(index)))
                     let e = ShootingStarsView.easeIn(p)
                     let pos = CGPoint(x: start.x - travel * e, y: start.y + travel * 0.7 * e)
                     let color = index == 0 ? Theme.scarlet : Color.white
                     var c = ctx
-                    c.opacity = ShootingStarsView.opacity(p)
+                    c.opacity = ShootingStarsView.opacity(p) * 0.7
                     c.translateBy(x: pos.x, y: pos.y)
                     c.rotate(by: .radians(-atan2(0.7, 1))) // the head leads along the path
                     // White head on the left, the colour at 70% just behind it, fading to nothing.
@@ -267,8 +267,8 @@ extension View {
     /// Frosted glass chat bubble.
     func glassBubble() -> some View {
         self
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.cardBorder))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
     }
 
     /// Glass navigation bar so the stars show through.

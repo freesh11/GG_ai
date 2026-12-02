@@ -46,7 +46,7 @@ struct ChatView: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
                         ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, msg in
                             if controller.isGenerating && controller.streamingTargetID == msg.id {
                                 streamingRow(card: card)
@@ -66,7 +66,7 @@ struct ChatView: View {
                                 .transition(msg.role == .user
                                             ? AnyTransition.asymmetric(insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity),
                                                                        removal: AnyTransition.opacity)
-                                            : AnyTransition.opacity)
+                                            : AnyTransition.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
                             }
                         }
                         if controller.isGenerating,
@@ -76,12 +76,13 @@ struct ChatView: View {
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 12)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .dynamicTypeSize(store.settings.generation.chatDynamicType)
-                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: chat.messages.count)
+                .animation(.spring(response: 0.5, dampingFraction: 0.8), value: chat.messages.count)
+                .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: chat.messages.count)
                 .onChange(of: chat.messages.count) { _, _ in scrollDown(proxy) }
                 .onChange(of: controller.streamingText) { _, _ in scrollDown(proxy, animated: false) }
                 .onChange(of: inputFocused) { _, focused in
@@ -185,10 +186,10 @@ struct ChatView: View {
                 .lineLimit(1...6)
                 .font(store.settings.appFont.font(.body))
                 .focused($inputFocused)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.cardBorder))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
             if controller.isGenerating {
                 Button { controller.stop() } label: {
                     Image(systemName: "stop.circle.fill").font(.system(size: 32))
@@ -203,13 +204,13 @@ struct ChatView: View {
                         .font(.system(size: input.isEmpty ? 24 : 32))
                         .frame(width: 34, height: 34)
                         .foregroundStyle(Theme.accentGradient)
-                        .shadow(color: Theme.scarlet.opacity(0.5), radius: 6)
+                        .shadow(color: Theme.scarlet.opacity(0.3), radius: 12)
                 }
                 .accessibilityLabel(input.isEmpty ? "Let them keep talking" : "Send")
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(.ultraThinMaterial)
     }
 
@@ -315,9 +316,10 @@ struct MessageRow: View {
                 Spacer(minLength: 50)
                 Text(RPText.attributed(displayText, actionColor: .white.opacity(0.8), font: font))
                     .foregroundStyle(.white)
-                    .padding(12)
-                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: Theme.scarlet.opacity(0.35), radius: 8, y: 2)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .shadow(color: Theme.scarlet.opacity(0.22), radius: 16, y: 4)
                     .contextMenu { menu }
             }
         } else {
@@ -326,7 +328,8 @@ struct MessageRow: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(RPText.attributed(displayText, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85), font: font))
                         .textSelection(.enabled)
-                        .padding(12)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
                         .glassBubble()
                         .contextMenu { menu }
                     if isLast && !busy {
@@ -375,9 +378,13 @@ struct TypingDots: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<3) { i in
-                Circle().frame(width: 7, height: 7).opacity(phase == i ? 1 : 0.3)
+                Circle().frame(width: 7, height: 7)
+                    .opacity(phase == i ? 1 : 0.35)
+                    .scaleEffect(phase == i ? 1.15 : 0.85)
+                    .offset(y: phase == i ? -2 : 0)
             }
         }
+        .animation(.easeInOut(duration: 0.35), value: phase)
         .foregroundStyle(Theme.accentGradient)
         .padding(.vertical, 4)
         .onReceive(timer) { _ in phase = (phase + 1) % 3 }
