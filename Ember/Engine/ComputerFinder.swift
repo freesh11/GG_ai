@@ -7,6 +7,13 @@ enum ComputerFinder {
 
     struct Found { let host: String; let port: Int; let model: String }
 
+    /// Set when iOS refuses local-network access (the Local Network switch for this app is off).
+    final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var on: Bool { get { lock.lock(); defer { lock.unlock() }; return value } set { lock.lock(); value = newValue; lock.unlock() } }
+    }
+
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 1.5
@@ -19,7 +26,7 @@ enum ComputerFinder {
     @MainActor @discardableResult
     static func autoConnect(store: DataStore, userAsked: Bool = false) async -> String {
         var link = store.settings.computer
-        let neverSetUp = link.address.isEmpty && link.key.isEmpty
+        let neverSetUp = link.key.isEmpty
         guard userAsked || link.enabled || neverSetUp else { return "" }
 
         // Already working? Nothing to do.
@@ -27,8 +34,18 @@ enum ComputerFinder {
            (try? await RemoteEngine.shared.connect(link, force: true)) != nil { return "" }
 
         let lastHost = link.baseURL?.host
-        guard let found = await find(preferring: lastHost) else {
-            return "Couldn't find your computer on this Wi-Fi. Check System Helper is running and the PC is on the same network."
+        let blocked = Flag()
+        var found = await find(preferring: lastHost, blocked: blocked)
+        if found == nil {
+            // The first search can run while iOS is still asking for local-network permission.
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            found = await find(preferring: lastHost, blocked: blocked)
+        }
+        guard let found else {
+            if blocked.on {
+                return "Calculator isn't allowed on your local network. Turn it on in iPhone Settings › Privacy & Security › Local Network › Calculator, then tap Find my computer."
+            }
+            return "Couldn't find your computer on this Wi-Fi. On the PC, open System Helper and press Phone can't connect (choose Yes), and check both are on the same Wi-Fi."
         }
         link.address = found.port == 8765 ? found.host : "\(found.host):\(found.port)"
         if let key = await pair(host: found.host) { link.key = key }
@@ -43,26 +60,30 @@ enum ComputerFinder {
     }
 
     /// Asks every address on this Wi-Fi at once; the last known one is tried first.
-    static func find(preferring: String?) async -> Found? {
-        if let preferring, let f = await hello(preferring) { return f }
+    static func find(preferring: String?, blocked: Flag = Flag()) async -> Found? {
+        if let preferring, let f = await hello(preferring, blocked) { return f }
         guard let hosts = subnetHosts() else { return nil }
         return await withTaskGroup(of: Found?.self) { group in
             var next = hosts.makeIterator()
             var running = 0
             // A few dozen at a time is fast (about 2 s for a home network) without flooding the Wi-Fi.
-            while running < 48, let h = next.next() { group.addTask { await hello(h) }; running += 1 }
+            while running < 48, let h = next.next() { group.addTask { await hello(h, blocked) }; running += 1 }
             while let result = await group.next() {
                 if let result { group.cancelAll(); return result }
-                if let h = next.next() { group.addTask { await hello(h) } }
+                if let h = next.next() { group.addTask { await hello(h, blocked) } }
             }
             return nil
         }
     }
 
-    private static func hello(_ host: String) async -> Found? {
-        guard let url = URL(string: "http://\(host):\(finderPort)/hello"),
-              let r = try? await session.data(from: url),
-              (r.1 as? HTTPURLResponse)?.statusCode == 200,
+    private static func hello(_ host: String, _ blocked: Flag) async -> Found? {
+        guard let url = URL(string: "http://\(host):\(finderPort)/hello") else { return nil }
+        let r: (Data, URLResponse)
+        do { r = try await session.data(from: url) } catch {
+            if "\((error as NSError).userInfo)".localizedCaseInsensitiveContains("local network prohibited") { blocked.on = true }
+            return nil
+        }
+        guard (r.1 as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: r.0) as? [String: Any],
               obj["app"] as? String == "SystemHelper" else { return nil }
         return Found(host: host, port: obj["port"] as? Int ?? 8765, model: obj["model"] as? String ?? "")

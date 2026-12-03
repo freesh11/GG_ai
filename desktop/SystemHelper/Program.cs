@@ -52,6 +52,7 @@ namespace SystemHelper
         public int Port = 8765;
         public int Context = 16384;
         public bool AutoStart = true;
+        public bool Firewall;
 
         static string FilePath => Path.Combine(Helper.Home, "config.txt");
 
@@ -71,6 +72,7 @@ namespace SystemHelper
                     case "port": int.TryParse(v, out c.Port); break;
                     case "context": int.TryParse(v, out c.Context); break;
                     case "autostart": c.AutoStart = v == "1"; break;
+                    case "firewall": c.Firewall = v == "1"; break;
                 }
             }
             if (c.Port <= 0) c.Port = 8765;
@@ -79,7 +81,7 @@ namespace SystemHelper
         }
 
         public void Save() => File.WriteAllLines(FilePath, new[] {
-            "model=" + Model, "key=" + Key, "port=" + Port, "context=" + Context, "autostart=" + (AutoStart ? "1" : "0") });
+            "model=" + Model, "key=" + Key, "port=" + Port, "context=" + Context, "autostart=" + (AutoStart ? "1" : "0"), "firewall=" + (Firewall ? "1" : "0") });
     }
 
     class Helper : ApplicationContext
@@ -134,7 +136,7 @@ namespace SystemHelper
         volatile bool ready;
         /// The phone may fetch the key only while this window is open (someone is at the PC).
         public volatile bool PairingOpen;
-        bool toldAboutTray;
+        bool toldAboutTray, askedFirewall;
         Process server;
         CancellationTokenSource work;
         int restarts;
@@ -172,6 +174,7 @@ namespace SystemHelper
 
         public void ShowWindow()
         {
+            if (!Cfg.Firewall && !askedFirewall) { askedFirewall = true; AllowThroughFirewall(); }
             form.Show();
             form.WindowState = FormWindowState.Normal;
             form.Activate();
@@ -413,7 +416,7 @@ namespace SystemHelper
         {
             var listener = new TcpListener(IPAddress.Any, FinderPort);
             try { listener.Start(); }
-            catch (Exception ex) { Log("Phone finder couldn't start: " + ex.Message); return; }
+            catch (Exception ex) { Log("Phone finder couldn't start: " + ex.Message); SetStatus("Phone finder couldn't start: " + ex.Message); return; }
             Task.Run(async () =>
             {
                 while (true)
@@ -492,20 +495,30 @@ namespace SystemHelper
             return new string(bytes.Select(b => chars[b % chars.Length]).ToArray());
         }
 
-        /// Lets the phone through Windows Firewall on private (home) networks. Asks for admin once.
+        /// Windows blocks new apps from the network quietly (no popup on "Public" networks), so the phone can't
+        /// find the PC. One admin prompt adds a rule for System Helper's two ports on every network type.
         public void AllowThroughFirewall()
         {
-            string engine = Directory.Exists(ServerDir)
-                ? Directory.GetFiles(ServerDir, EngineExe, SearchOption.AllDirectories).FirstOrDefault() : null;
-            string self = Application.ExecutablePath;
-            string rule(string name, string exe) =>
-                $"netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow program=\"{exe}\" enable=yes profile=private";
-            string cmd = rule("System Helper", self) + (engine != null ? " & " + rule("System Helper engine", engine) : "");
+            const string rule = "netsh advfirewall firewall delete rule name=\"System Helper\" >nul & " +
+                "netsh advfirewall firewall add rule name=\"System Helper\" dir=in action=allow protocol=TCP localport=8765,8766 profile=any";
+            Process p;
             try
             {
-                Process.Start(new ProcessStartInfo("cmd.exe", "/c " + cmd) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
+                p = Process.Start(new ProcessStartInfo("cmd.exe", "/c " + rule) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
             }
-            catch { } // turned down at the admin prompt
+            catch (Exception ex) // "No" at the admin prompt
+            {
+                Log("Firewall rule not added: " + ex.Message);
+                SetStatus("Your phone can't reach this PC until you allow it: press Phone can't connect and choose Yes.");
+                return;
+            }
+            Task.Run(() =>
+            {
+                p.WaitForExit();
+                bool ok = p.ExitCode == 0;
+                Log("Firewall rule " + (ok ? "added" : "failed, exit code " + p.ExitCode));
+                ui.Post(_ => { Cfg.Firewall = ok; Cfg.Save(); if (ok) SetStatus("Your phone can now find this PC. " + Status); }, null);
+            });
         }
     }
 
