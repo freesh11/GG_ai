@@ -17,6 +17,16 @@ struct PCState: Decodable, Equatable {
 
 /// Remote control for System Helper (its port 8766, with the same key as the engine).
 enum ComputerControl {
+    /// The model's name without its size tag, so Q4_K_M and IQ4_XS files of one model count as the same model.
+    /// Same rule as Helper.Base on the PC.
+    static func base(_ file: String) -> String {
+        let name = file.hasSuffix(".gguf") ? String(file.dropLast(5)) : file
+        guard let r = name.range(of: #"[.-](?:i1-)?I?Q\d\w*(?:-imat)?$"#, options: [.regularExpression, .caseInsensitive]) else {
+            return name.lowercased()
+        }
+        return String(name[..<r.lowerBound]).lowercased()
+    }
+
     static func state(_ link: ComputerLink) async throws -> PCState {
         try JSONDecoder().decode(PCState.self, from: try await call("state", link: link))
     }

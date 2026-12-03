@@ -539,6 +539,14 @@ namespace SystemHelper
 
         static string B(bool b) => b ? "true" : "false";
 
+        /// The model's name without its size tag: "MN-12B-Lyra-v4-Heretic.i1-Q4_K_M.gguf" → "mn-12b-lyra-v4-heretic".
+        /// Same rule as ComputerControl.base on the phone.
+        public static string Base(string file)
+        {
+            string name = file.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ? file.Substring(0, file.Length - 5) : file;
+            return Regex.Replace(name, @"[.-](?:i1-)?I?Q\d\w*(?:-imat)?$", "", RegexOptions.IgnoreCase).ToLowerInvariant();
+        }
+
         string StateJson()
         {
             string file = dlFile;
@@ -568,6 +576,12 @@ namespace SystemHelper
             if (file == "" || file != Path.GetFileName(file) || !file.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)
                 || !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 return (400, "{\"error\":\"That model can't be used.\"}");
+            // Already have this model in another size (e.g. Q4_K_M from before)? Use that instead of downloading again.
+            if (!File.Exists(Path.Combine(ModelsDir, file)))
+            {
+                string same = Directory.GetFiles(ModelsDir, "*.gguf").Select(Path.GetFileName).FirstOrDefault(x => Base(x) == Base(file));
+                if (same != null) file = same;
+            }
             string template = d.TryGetValue("template", out var t) ? t as string ?? "" : "";
             if (template != "" && template != "chatml" && template != "llama3" && template != "mistral") template = "";
             string title = d.TryGetValue("title", out var ti) ? ti as string ?? "" : "";

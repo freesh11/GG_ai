@@ -70,7 +70,9 @@ struct ComputerView: View {
                 }
                 Divider().overlay(Theme.cardBorder)
                 Text("Other models").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(ModelManager.suggestions.filter { $0.file != pc.current }) { m in modelRow(m, pc) }
+                ForEach(ModelManager.suggestions.filter { ComputerControl.base($0.file) != ComputerControl.base(pc.current) }) { m in
+                    modelRow(m, pc)
+                }
             } else if let pcError {
                 Text(pcError).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
@@ -84,7 +86,8 @@ struct ComputerView: View {
 
     private func progress(_ d: PCState.Download) -> some View {
         let fraction = d.total > 0 ? Double(d.done) / Double(d.total) : 0
-        let name = ModelManager.suggestions.first { $0.file == d.file }?.title ?? (d.file == "engine.zip" ? "The engine" : d.file)
+        let name = ModelManager.suggestions.first { ComputerControl.base($0.file) == ComputerControl.base(d.file) }?.title
+            ?? (d.file == "engine.zip" ? "The engine" : d.file)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Downloading \(name)").font(.subheadline.weight(.medium)).lineLimit(1)
@@ -102,8 +105,9 @@ struct ComputerView: View {
     }
 
     private func modelRow(_ m: SuggestedModel, _ pc: PCState) -> some View {
-        let onPC = pc.downloaded.contains(m.file)
-        let downloading = pc.downloading?.file == m.file
+        let mine = ComputerControl.base(m.file)
+        let onPC = pc.downloaded.contains { ComputerControl.base($0) == mine }
+        let downloading = pc.downloading.map { ComputerControl.base($0.file) == mine } ?? false
         return Button {
             if onPC { use(m) } else if !downloading { confirm = m }
         } label: {
