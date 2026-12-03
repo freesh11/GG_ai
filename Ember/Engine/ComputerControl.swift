@@ -51,6 +51,23 @@ enum ComputerControl {
             .map { ($0["embedding"] as? [NSNumber] ?? []).map(\.floatValue) }
     }
 
+    /// A memory summary/facts pass on the PC's small notes model (Qwen 3.5 4B), which falls back to the chat model
+    /// there. Answers the model's JSON text.
+    static func memoryChat(_ messages: [PromptMessage], link: ComputerLink) async throws -> String {
+        let data = try await call("memory-chat", link: link, body: [
+            "messages": messages.map { ["role": $0.role, "content": $0.content] },
+            "temperature": 0.1, "max_tokens": 600,
+            "response_format": ["type": "json_object"],
+            "chat_template_kwargs": ["enable_thinking": false],
+        ], slow: true)
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choice = (obj["choices"] as? [[String: Any]])?.first,
+              let text = (choice["message"] as? [String: Any])?["content"] as? String else {
+            throw RemoteError.server(500, "Couldn't read the memory notes from your computer.")
+        }
+        return text
+    }
+
     /// Settings › Model (context, 8-bit cache, GPU) runs the PC's engine while Computer is on.
     /// Sends them when they differ from what the PC has; the PC restarts its engine to apply them.
     @MainActor static func syncSettings(store: DataStore) async {
@@ -65,8 +82,14 @@ enum ComputerControl {
         c.timeoutIntervalForRequest = 30 // the PC may be starting its memory model
         return URLSession(configuration: c)
     }()
+    private static let slowSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 180 // a memory pass can run on the PC's CPU
+        return URLSession(configuration: c)
+    }()
 
-    private static func call(_ path: String, link: ComputerLink, body: [String: Any]? = nil) async throws -> Data {
+    private static func call(_ path: String, link: ComputerLink, body: [String: Any]? = nil,
+                             slow: Bool = false) async throws -> Data {
         guard let host = link.baseURL?.host, let url = URL(string: "http://\(host):\(ComputerFinder.finderPort)/\(path)") else {
             throw RemoteError.unreachable
         }
@@ -78,7 +101,7 @@ enum ComputerControl {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let result: (Data, URLResponse)
-        do { result = try await session.data(for: req) } catch { throw RemoteError.unreachable }
+        do { result = try await (slow ? slowSession : session).data(for: req) } catch { throw RemoteError.unreachable }
         let code = (result.1 as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { throw RemoteError.badKey }
         guard code == 200 else {

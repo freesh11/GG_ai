@@ -1,7 +1,8 @@
 import Foundation
 
 /// Keeps each chat's long-term memory: saves it, adds meaning vectors for new messages after every reply,
-/// and every 15 messages has the chat model update the rolling summary and the sticky facts.
+/// and every 15 messages updates the rolling summary and the sticky facts (on the PC's small notes model in
+/// Computer mode, otherwise the chat model).
 /// Runs in the background on whichever engine chats use (the PC in Computer mode) and steps aside the
 /// moment you send a message.
 @MainActor
@@ -74,12 +75,11 @@ final class MemoryKeeper {
 
     private func summarize(_ chat: Chat, mem: ChatMemory, card: CharacterCard, store: DataStore, models: ModelManager,
                            cancel: CancelToken) async -> (String, MemoryFacts, Int)? {
-        guard let engine = try? await ChatController.activeEngine(store: store, models: models) else { return nil }
         let settings = store.settings
         let user = settings.persona.name, char = card.name
 
         // Up to 30 new messages, as many as fit comfortably in the context (about 3 characters a token).
-        let room = max(2_000, (settings.generation.contextSize - 1_400) * 3)
+        let room = min(18_000, max(2_000, (settings.generation.contextSize - 1_400) * 3)) // also fits the PC's 8K notes model
         var chunk: [ChatMessage] = []
         var used = 0
         for m in chat.messages[mem.summarizedCount...].prefix(30) {
@@ -111,12 +111,21 @@ final class MemoryKeeper {
         New messages:
         \(transcript)
         """
+        let prompt = [PromptMessage(role: "system", content: system), PromptMessage(role: "user", content: input)]
+        // Computer mode: the PC's notes model (or its chat model). An older System Helper falls through to below.
+        if settings.computer.enabled,
+           let text = try? await ComputerControl.memoryChat(prompt, link: settings.computer) {
+            guard !cancel.isCancelled, let update = Memory.parseUpdate(text) else { return nil }
+            return (update.summary, update.facts, chunk.count)
+        }
+        guard !cancel.isCancelled,
+              let engine = try? await ChatController.activeEngine(store: store, models: models) else { return nil }
         var params = GenParams()
         params.maxTokens = 500
-        params.temperature = 0.3
+        params.temperature = 0.1
         params.stopStrings = ["<|im_end|>", "<|eot_id|>", "</s>", "<end_of_turn>"]
         guard let result = try? await engine.generate(
-                messages: [PromptMessage(role: "system", content: system), PromptMessage(role: "user", content: input)],
+                messages: prompt,
                 templateOverride: settings.generation.templateOverride, prefill: "{", params: params,
                 cancel: cancel, update: { _ in }),
               result.reason != .cancelled, result.reason != .interrupted,

@@ -120,12 +120,24 @@ namespace SystemHelper
         const string EngineExe = "SystemHelperService.exe";
         // Chat memory: bge-small-en-v1.5 in a second engine on the CPU only (no GPU memory), reachable only from
         // this PC; the phone gets to it through the key-protected phone port (/embed).
-        const string MemoryExe = "SystemHelperMemory.exe";
-        const int MemoryPort = 8767;
-        const string MemoryModelUrl = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf";
-        Process memoryServer;
-        readonly SemaphoreSlim memoryStarting = new SemaphoreSlim(1, 1);
-        readonly HttpClient memoryHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        class Side
+        {
+            public string Name, Exe, Url, File, Args; public int Port;
+            public Process P; public readonly SemaphoreSlim Lock = new SemaphoreSlim(1, 1);
+            public bool Running => P != null && !P.HasExited;
+        }
+        readonly Side memorySide = new Side { Name = "memory engine", Exe = "SystemHelperMemory.exe", Port = 8767,
+            Url = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf",
+            File = "bge-small-en-v1.5-q8_0.gguf",
+            Args = "--embeddings --pooling cls -ngl 0 --device none -c 2048 -b 2048 -ub 512" };
+        // Qwen 3.5 4B writes the memory summary and facts so the chat model is never interrupted. Started after the
+        // chat model so that one gets the graphics memory first; whatever doesn't fit on the GPU runs on the CPU.
+        Side NotesSide => new Side { Name = "notes engine", Exe = "SystemHelperNotes.exe", Port = 8768,
+            Url = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+            File = "Qwen3.5-4B-Q4_K_M.gguf",
+            Args = "-c 8192 -fa on -ctk q8_0 -ctv q8_0" + (Cfg.Gpu ? "" : " -ngl 0") };
+        Side notesSide;
+        readonly HttpClient sideHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
 
         // The phone's model list (Ember/Models/ModelManager.swift); the phone also sends its pick with its link.
         public static readonly ModelInfo[] Catalog = {
@@ -356,11 +368,17 @@ namespace SystemHelper
         void Launch(string exe, string model)
         {
             KillStrays();
+            // The notes model starts again after this one, so the chat model gets the graphics memory first.
+            if (notesSide != null) { KillSide(notesSide); notesSide = null; }
             string template = Cfg.Template != "" ? Cfg.Template : Catalog.FirstOrDefault(m => m.File == Path.GetFileName(model))?.Template;
             string args = $"-m \"{model}\" --host 0.0.0.0 --port {Cfg.Port} --api-key {Cfg.Key} -c {Cfg.Context} -np 1 --no-webui";
             if (!string.IsNullOrEmpty(template)) args += " --chat-template " + template;
-            // 8-bit KV cache (half the memory) needs flash attention; GPU off keeps every layer on the CPU.
-            args += Cfg.Compact ? " -ctk q8_0 -ctv q8_0 -fa on" : " -fa auto";
+            // Flash attention always; 8-bit KV cache (half the memory) when compact is on.
+            args += " -fa on" + (Cfg.Compact ? " -ctk q8_0 -ctv q8_0" : "");
+            // Mixture-of-experts models (names like 35B-A3B): attention + KV cache on the GPU, the experts in RAM.
+            // Threads are left to llama.cpp, which already uses one per physical core.
+            // shortcut: MoE is spotted by the "-A3B" style name, add a flag to the model list if one doesn't follow it.
+            if (Cfg.Gpu && Regex.IsMatch(Path.GetFileName(model), @"\d+B-A\d+(\.\d+)?B", RegexOptions.IgnoreCase)) args += " --cpu-moe";
             if (!Cfg.Gpu) args += " -ngl 0";
             var p = new Process
             {
@@ -421,41 +439,74 @@ namespace SystemHelper
         }
 
         /// Makes sure the memory engine is up (downloads its 37 MB model the first time). Safe to call from any thread.
-        async Task<bool> EnsureMemory()
+        /// Makes sure a side engine is up (downloads its model the first time). Safe to call from any thread.
+        async Task<bool> EnsureSide(Side side)
         {
-            await memoryStarting.WaitAsync();
+            await side.Lock.WaitAsync();
             try
             {
-                if (memoryServer != null && !memoryServer.HasExited) return true;
+                if (side.Running) return true;
                 string engine = await EnsureEngine(CancellationToken.None);
-                string exe = Path.Combine(Path.GetDirectoryName(engine), MemoryExe);
+                string exe = Path.Combine(Path.GetDirectoryName(engine), side.Exe);
                 if (!File.Exists(exe)) File.Copy(engine, exe); // its own name, so restarting the chat engine leaves it alone
-                string model = Path.Combine(Home, "memory", "bge-small-en-v1.5-q8_0.gguf");
+                string model = Path.Combine(Home, "memory", side.File);
                 Directory.CreateDirectory(Path.GetDirectoryName(model));
-                if (!File.Exists(model)) await Download(MemoryModelUrl, model, "Getting memory", CancellationToken.None, track: false);
-                foreach (var stray in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(MemoryExe)))
-                    try { stray.Kill(); stray.WaitForExit(3000); } catch { }
-                string args = $"-m \"{model}\" --embeddings --pooling cls -ngl 0 --device none --host 127.0.0.1 --port {MemoryPort} -c 2048 -b 2048 -ub 512 -np 1 --no-webui";
-                memoryServer = Process.Start(new ProcessStartInfo(exe, args)
+                if (!File.Exists(model)) await Download(side.Url, model, "Getting " + side.Name, CancellationToken.None, track: false);
+                KillSide(side);
+                string args = $"-m \"{model}\" {side.Args} --host 127.0.0.1 --port {side.Port} -np 1 --no-webui";
+                side.P = Process.Start(new ProcessStartInfo(exe, args)
                     { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe) });
-                Log("Started memory engine");
-                for (int i = 0; i < 60 && !memoryServer.HasExited; i++)
+                Log("Started " + side.Name);
+                for (int i = 0; i < 120 && side.Running; i++)
                 {
-                    try { if ((await probe.GetAsync($"http://127.0.0.1:{MemoryPort}/health")).IsSuccessStatusCode) return true; } catch { }
+                    try { if ((await probe.GetAsync($"http://127.0.0.1:{side.Port}/health")).IsSuccessStatusCode) return true; } catch { }
                     await Task.Delay(500);
                 }
                 return false;
             }
-            catch (Exception ex) { Log("Memory engine problem: " + ex); return false; }
-            finally { memoryStarting.Release(); }
+            catch (Exception ex) { Log(side.Name + " problem: " + ex); return false; }
+            finally { side.Lock.Release(); }
+        }
+
+        static void KillSide(Side side)
+        {
+            try { if (side.Running) side.P.Kill(); } catch { }
+            foreach (var stray in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(side.Exe)))
+                try { stray.Kill(); stray.WaitForExit(3000); } catch { }
+        }
+
+        /// The phone's memory request ({"messages", "temperature", "response_format", ...}) goes to the notes model,
+        /// or to the chat model when the notes model isn't up yet (it then starts in the background).
+        (int, string) MemoryChat(string input)
+        {
+            var notes = notesSide;
+            if (notes != null && notes.Running)
+            {
+                try { return Forward($"http://127.0.0.1:{notes.Port}/v1/chat/completions", input, null); }
+                catch (Exception ex) { Log("Notes engine didn't answer: " + ex.Message); }
+            }
+            else if (notes == null || notes.Lock.CurrentCount > 0)
+            {
+                notesSide = notes = notes ?? NotesSide;
+                _ = EnsureSide(notes);
+            }
+            try { return Forward($"http://127.0.0.1:{Cfg.Port}/v1/chat/completions", input, Cfg.Key); }
+            catch (Exception ex) { return (503, "{\"error\":\"" + Json(ex.Message) + "\"}"); }
+        }
+
+        (int, string) Forward(string url, string input, string key)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(input, Encoding.UTF8, "application/json") };
+            if (key != null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            using (var r = sideHttp.SendAsync(req).GetAwaiter().GetResult())
+                return ((int)r.StatusCode, r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
         }
 
         /// Passes the phone's {"input": [...]} to the memory engine; answers OpenAI-style {"data": [{"index", "embedding"}]}.
         (int, string) Embed(string input)
         {
-            if (!EnsureMemory().GetAwaiter().GetResult()) return (503, "{\"error\":\"The memory model isn't ready on your PC yet.\"}");
-            using (var r = memoryHttp.PostAsync($"http://127.0.0.1:{MemoryPort}/v1/embeddings", new StringContent(input, Encoding.UTF8, "application/json")).GetAwaiter().GetResult())
-                return ((int)r.StatusCode, r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            if (!EnsureSide(memorySide).GetAwaiter().GetResult()) return (503, "{\"error\":\"The memory model isn't ready on your PC yet.\"}");
+            return Forward($"http://127.0.0.1:{memorySide.Port}/v1/embeddings", input, null);
         }
 
         /// An engine left over from a crash would hold the port.
@@ -470,7 +521,8 @@ namespace SystemHelper
             quitting = true;
             work?.Cancel();
             StopServer();
-            try { if (memoryServer != null && !memoryServer.HasExited) memoryServer.Kill(); } catch { }
+            KillSide(memorySide);
+            if (notesSide != null) KillSide(notesSide);
             tray.Visible = false;
             form.Close();
             ExitThread();
@@ -562,6 +614,7 @@ namespace SystemHelper
                     else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);
                     else if (path.StartsWith("/settings")) (code, body) = SettingsFromPhone(input);
                     else if (path.StartsWith("/embed")) (code, body) = Embed(input);
+                    else if (path.StartsWith("/memory-chat")) (code, body) = MemoryChat(input);
                     else if (path.StartsWith("/cancel"))
                     {
                         ui.Post(async _ =>
