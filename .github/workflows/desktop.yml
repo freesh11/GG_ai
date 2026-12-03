@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+env:
+  # llama.cpp build shipped with System Helper (same one the phone app uses).
+  LLAMA_TAG: b12774
+
 jobs:
   build:
     runs-on: windows-latest
@@ -17,6 +21,15 @@ jobs:
 
       - name: Build
         run: dotnet build desktop/SystemHelper/SystemHelper.csproj -c Release -o out
+
+      # Ship a known-good engine with the app, so it never depends on llama.cpp's newest release having its files.
+      - name: Bundle the engine
+        shell: bash
+        run: |
+          curl -fL --retry 3 -o out/engine.zip \
+            "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip"
+          unzip -l out/engine.zip | grep -q "llama-server.exe"
+          ls -l out/engine.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -30,6 +43,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete desktop --yes --cleanup-tag || true
-          gh release create desktop out/SystemHelper.exe --latest=false \
+          gh release create desktop out/SystemHelper.exe out/engine.zip --latest=false \
             --title "System Helper (Windows)" \
             --notes "Build ${{ github.run_number }}, from ${GITHUB_SHA::7}. Download SystemHelper.exe and run it once; it then starts by itself when you sign in. If Windows says it protected your PC, choose More info › Run anyway."

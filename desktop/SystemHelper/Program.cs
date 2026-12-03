@@ -213,19 +213,9 @@ namespace SystemHelper
             if (found != null) return found;
 
             SetStatus("Getting the engine…");
-            string api;
-            using (var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"))
-            {
-                req.Headers.UserAgent.ParseAdd("SystemHelper");
-                var r = await http.SendAsync(req, ct);
-                r.EnsureSuccessStatusCode();
-                api = await r.Content.ReadAsStringAsync();
-            }
-            // The Vulkan build runs on NVIDIA, AMD and Intel graphics, and falls back to the CPU without one.
-            var m = Regex.Match(api, "\"browser_download_url\"\\s*:\\s*\"([^\"]+-bin-win-vulkan-x64\\.zip)\"");
-            if (!m.Success) throw new Exception("couldn't find the engine download.");
+            string url = await FindEngine(ct);
             string zip = Path.Combine(Home, "engine.zip");
-            await Download(m.Groups[1].Value, zip, "Getting the engine", ct);
+            await Download(url, zip, "Getting the engine", ct);
             if (Directory.Exists(ServerDir)) Directory.Delete(ServerDir, true);
             ZipFile.ExtractToDirectory(zip, ServerDir);
             File.Delete(zip);
@@ -234,6 +224,31 @@ namespace SystemHelper
             string renamed = Path.Combine(Path.GetDirectoryName(server), EngineExe);
             File.Move(server, renamed);
             return renamed;
+        }
+
+        /// The engine tested with this app ships next to it; if that's ever missing, take the newest llama.cpp
+        /// release that has the Windows Vulkan build (the very latest one sometimes doesn't have its files yet).
+        async Task<string> FindEngine(CancellationToken ct)
+        {
+            const string bundled = "https://github.com/freesh11/GG_ai/releases/download/desktop/engine.zip";
+            try
+            {
+                using (var head = new HttpRequestMessage(HttpMethod.Head, bundled))
+                using (var r = await probe.SendAsync(head, ct))
+                    if (r.IsSuccessStatusCode) return bundled;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch { }
+            using (var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"))
+            {
+                req.Headers.UserAgent.ParseAdd("SystemHelper");
+                var r = await http.SendAsync(req, ct);
+                if (!r.IsSuccessStatusCode) throw new Exception($"GitHub didn't answer ({(int)r.StatusCode}). Check the internet connection and press Use this model again.");
+                var m = Regex.Match(await r.Content.ReadAsStringAsync(),
+                    "\"browser_download_url\"\\s*:\\s*\"([^\"]+-bin-win-vulkan-x64\\.zip)\"");
+                if (!m.Success) throw new Exception("couldn't find the engine download.");
+                return m.Groups[1].Value;
+            }
         }
 
         async Task<string> EnsureModel(CancellationToken ct)
