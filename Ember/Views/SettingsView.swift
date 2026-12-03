@@ -5,6 +5,11 @@ struct SettingsView: View {
     @State private var stopText = ""
 
     private let contextSizes = [2048, 4096, 6144, 8192, 12288, 16384, 24576, 32768]
+    private var onComputer: Bool { store.settings.computer.enabled }
+    private var engineSettings: [Int] {
+        let g = store.settings.generation
+        return [g.contextSize, g.compactCache ? 1 : 0, g.useGPU ? 1 : 0]
+    }
     private let templates: [(String, String)] = [
         ("", "Auto (from model)"), ("llama3", "Llama 3 (Stheno, Lumimaid)"), ("chatml", "ChatML (Mag-Mell, Lyra, Hermes)"),
         ("mistral-v7", "Mistral v7"), ("mistral-v3-tekken", "Mistral v3 Tekken"), ("gemma", "Gemma"), ("phi3", "Phi 3"),
@@ -122,14 +127,22 @@ struct SettingsView: View {
                     Picker("Context size", selection: $store.settings.generation.contextSize) {
                         ForEach(contextSizes, id: \.self) { Text("\($0) tokens").tag($0) }
                     }
-                    Picker("Chat template", selection: $store.settings.generation.templateOverride) {
-                        ForEach(templates, id: \.0) { Text($0.1).tag($0.0) }
+                    // The computer's model always uses its own chat format, so this only matters for the phone.
+                    if !onComputer {
+                        Picker("Chat template", selection: $store.settings.generation.templateOverride) {
+                            ForEach(templates, id: \.0) { Text($0.1).tag($0.0) }
+                        }
                     }
-                    Toggle("Use GPU (Metal)", isOn: $store.settings.generation.useGPU)
+                    Toggle(onComputer ? "Use GPU" : "Use GPU (Metal)", isOn: $store.settings.generation.useGPU)
                     Toggle("Fast compact memory (8-bit cache)", isOn: $store.settings.generation.compactCache)
                     Toggle("Show text while it's written", isOn: $store.settings.generation.streamText)
-                } header: { Text("Model") } footer: {
-                    Text("Bigger context remembers more but uses more memory and gets slower. 4096–8192 is the sweet spot on a phone. If replies show junk like <|eot_id|> or the model talks as you, set the template by hand.")
+                } header: { Text(onComputer ? "Model · on your computer" : "Model") } footer: {
+                    Text(onComputer
+                         ? "Computer is on, so context size, GPU and compact memory run your PC's engine; changing them restarts it there. A PC can usually handle 16384 or more."
+                         : "Bigger context remembers more but uses more memory and gets slower. 4096–8192 is the sweet spot on a phone. If replies show junk like <|eot_id|> or the model talks as you, set the template by hand.")
+                }
+                .onChange(of: engineSettings) { _, _ in
+                    if onComputer { Task { await ComputerControl.syncSettings(store: store) } }
                 }
 
                 UpdateSection()

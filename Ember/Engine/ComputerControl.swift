@@ -1,0 +1,69 @@
+import Foundation
+
+/// What System Helper on the PC reports: the running model, download progress, files it has, engine settings.
+struct PCState: Decodable, Equatable {
+    struct Download: Decodable, Equatable { let file: String; let done: Int64; let total: Int64 }
+    let current: String
+    let title: String
+    let ready: Bool
+    let status: String
+    let error: String
+    let downloading: Download?
+    let downloaded: [String]
+    let context: Int
+    let compact: Bool
+    let gpu: Bool
+}
+
+/// Remote control for System Helper (its port 8766, with the same key as the engine).
+enum ComputerControl {
+    static func state(_ link: ComputerLink) async throws -> PCState {
+        try JSONDecoder().decode(PCState.self, from: try await call("state", link: link))
+    }
+
+    /// Runs one of the phone's models on the PC; the PC downloads it first if it doesn't have it.
+    static func use(_ m: SuggestedModel, link: ComputerLink) async throws {
+        _ = try await call("use", link: link, body: ["title": m.title, "file": m.file, "url": m.url, "template": m.template])
+    }
+
+    static func cancelDownload(_ link: ComputerLink) async throws {
+        _ = try await call("cancel", link: link, body: [:])
+    }
+
+    /// Settings › Model (context, 8-bit cache, GPU) runs the PC's engine while Computer is on.
+    /// Sends them when they differ from what the PC has; the PC restarts its engine to apply them.
+    @MainActor static func syncSettings(store: DataStore) async {
+        let link = store.settings.computer, g = store.settings.generation
+        guard link.enabled, link.baseURL != nil, let pc = try? await state(link) else { return }
+        guard pc.context != g.contextSize || pc.compact != g.compactCache || pc.gpu != g.useGPU else { return }
+        _ = try? await call("settings", link: link, body: ["context": g.contextSize, "compact": g.compactCache, "gpu": g.useGPU])
+    }
+
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 5
+        return URLSession(configuration: c)
+    }()
+
+    private static func call(_ path: String, link: ComputerLink, body: [String: Any]? = nil) async throws -> Data {
+        guard let host = link.baseURL?.host, let url = URL(string: "http://\(host):\(ComputerFinder.finderPort)/\(path)") else {
+            throw RemoteError.unreachable
+        }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(link.key)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.httpMethod = "POST"
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let result: (Data, URLResponse)
+        do { result = try await session.data(for: req) } catch { throw RemoteError.unreachable }
+        let code = (result.1 as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 { throw RemoteError.badKey }
+        guard code == 200 else {
+            let msg = (try? JSONSerialization.jsonObject(with: result.0) as? [String: Any])?["error"] as? String ?? ""
+            throw RemoteError.server(code, msg)
+        }
+        return result.0
+    }
+}

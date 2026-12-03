@@ -97,6 +97,7 @@ struct RootView: View {
             if showChats {
                 // Look for the PC first, so the phone's own model isn't loaded for nothing.
                 await ComputerFinder.autoConnect(store: store)
+                await ComputerControl.syncSettings(store: store)
                 ChatController.preload(store: store, models: models)
                 await AppUpdater.shared.checkForUpdate()
             }

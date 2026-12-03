@@ -6,6 +6,9 @@ struct ComputerView: View {
     @State private var state = Status.idle
     @State private var searching = false
     @State private var searchResult: String?
+    @State private var pc: PCState?
+    @State private var pcError: String?
+    @State private var confirm: SuggestedModel?
 
     enum Status: Equatable { case idle, checking, connected(String), failed(String) }
 
@@ -17,6 +20,7 @@ struct ComputerView: View {
         ScrollView {
             VStack(spacing: 16) {
                 statusCard
+                if link.enabled && link.baseURL != nil { modelsCard }
                 connectionCard
                 if link.enabled { awayCard }
                 setupCard
@@ -26,6 +30,14 @@ struct ComputerView: View {
         }
         .refreshable { await check(now: true) }
         .task(id: link) { await check(now: false) }
+        .task(id: link) { await watchPC() }
+        .alert("Download to your computer?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+               presenting: confirm) { m in
+            Button("Download \(String(format: "%.1f", m.sizeGB)) GB") { use(m) }
+            Button("Cancel", role: .cancel) {}
+        } message: { m in
+            Text("\(m.title) isn't on your computer yet. It downloads there, and the current model keeps running until it's ready.")
+        }
         .spaceBackground()
         .navigationTitle("Computer")
         .navigationBarTitleDisplayMode(.inline)
@@ -34,6 +46,135 @@ struct ComputerView: View {
     }
 
     // MARK: Cards
+
+    private var modelsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Models on your computer").font(.headline)
+            if let pc {
+                HStack(spacing: 12) {
+                    Image(systemName: pc.ready ? "checkmark.circle.fill" : "hourglass")
+                        .font(.title2)
+                        .foregroundStyle(pc.ready ? .green : Theme.violet)
+                        .symbolEffect(.pulse, isActive: !pc.ready)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Running now").font(.caption).foregroundStyle(.secondary)
+                        Text(pc.title.isEmpty ? "No model yet" : pc.title).font(.body.weight(.semibold))
+                        if !pc.ready && pc.downloading == nil {
+                            Text(pc.status).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                }
+                if let d = pc.downloading { progress(d) }
+                if !pc.error.isEmpty {
+                    Text(pc.error).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                Divider().overlay(Theme.cardBorder)
+                Text("Other models").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(ModelManager.suggestions.filter { $0.file != pc.current }) { m in modelRow(m, pc) }
+            } else if let pcError {
+                Text(pcError).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack { ProgressView(); Text("Asking your computer…").font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .computerCard()
+    }
+
+    private func progress(_ d: PCState.Download) -> some View {
+        let fraction = d.total > 0 ? Double(d.done) / Double(d.total) : 0
+        let name = ModelManager.suggestions.first { $0.file == d.file }?.title ?? (d.file == "engine.zip" ? "The engine" : d.file)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Downloading \(name)").font(.subheadline.weight(.medium)).lineLimit(1)
+                Spacer()
+                Button("Cancel", role: .destructive) { cancelDownload() }.font(.footnote)
+            }
+            ProgressView(value: fraction).tint(Theme.scarlet)
+            Text(d.total > 0 ? String(format: "%.0f%% · %.1f of %.1f GB", fraction * 100, Double(d.done) / 1e9, Double(d.total) / 1e9)
+                             : String(format: "%.1f GB", Double(d.done) / 1e9))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func modelRow(_ m: SuggestedModel, _ pc: PCState) -> some View {
+        let onPC = pc.downloaded.contains(m.file)
+        let downloading = pc.downloading?.file == m.file
+        return Button {
+            if onPC { use(m) } else if !downloading { confirm = m }
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(m.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                    Text(m.note).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                if downloading {
+                    ProgressView().controlSize(.small)
+                } else if onPC {
+                    Text("Use").font(.footnote.weight(.semibold)).foregroundStyle(Theme.scarlet)
+                } else {
+                    Label(String(format: "%.1f GB", m.sizeGB), systemImage: "arrow.down.circle")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(pc.downloading != nil && !downloading)
+    }
+
+    private func use(_ m: SuggestedModel) {
+        let l = link
+        Task {
+            do {
+                try await ComputerControl.use(m, link: l)
+                pc = try? await ComputerControl.state(l)
+            } catch { pcError = error.localizedDescription }
+        }
+    }
+
+    private func cancelDownload() {
+        let l = link
+        Task {
+            try? await ComputerControl.cancelDownload(l)
+            pc = try? await ComputerControl.state(l)
+        }
+    }
+
+    /// Keeps the models card live: every second while something's happening on the PC, every few otherwise.
+    /// When a new model finishes loading, the chat engine re-reads its chat format.
+    private func watchPC() async {
+        pc = nil
+        pcError = nil
+        var lastReady = ""
+        while !Task.isCancelled {
+            let l = link
+            if l.enabled, l.baseURL != nil {
+                do {
+                    let s = try await ComputerControl.state(l)
+                    if Task.isCancelled { return }
+                    pc = s
+                    pcError = nil
+                    let readyKey = s.ready ? s.current : ""
+                    if !readyKey.isEmpty && readyKey != lastReady {
+                        if !lastReady.isEmpty, let model = try? await RemoteEngine.shared.connect(l, force: true) { state = .connected(model) }
+                        lastReady = readyKey
+                    }
+                } catch RemoteError.server(404, _) {
+                    pcError = "Update System Helper on your PC to manage its models from here."
+                } catch {
+                    if pc == nil { pcError = error.localizedDescription }
+                }
+            }
+            let busy = pc.map { $0.downloading != nil || !$0.ready } ?? false
+            try? await Task.sleep(nanoseconds: busy ? 1_000_000_000 : 4_000_000_000)
+        }
+    }
 
     private var statusCard: some View {
         let (color, title, detail) = summary
