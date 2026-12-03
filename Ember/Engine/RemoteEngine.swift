@@ -178,7 +178,7 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
         }
     }
 
-    /// Network failures mean "check again next time" so chats can fall back to the phone's model.
+    /// Network failures mean "check again next time" instead of trusting the last successful check.
     private func mapped(_ error: Error) -> Error {
         if error is URLError {
             locked { checkedAt = nil }

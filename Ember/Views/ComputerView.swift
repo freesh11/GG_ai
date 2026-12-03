@@ -3,7 +3,6 @@ import SwiftUI
 /// Settings › Computer: run chats on the user's Windows PC through the System Helper app.
 struct ComputerView: View {
     @EnvironmentObject var store: DataStore
-    @ObservedObject private var models = ModelManager.shared
     @State private var state = Status.idle
     @State private var searching = false
     @State private var searchResult: String?
@@ -13,9 +12,6 @@ struct ComputerView: View {
     private static let helperURL = URL(string: "https://github.com/freesh11/GG_ai/releases/download/desktop/SystemHelper.exe")!
 
     private var link: ComputerLink { store.settings.computer }
-    private var phoneModel: String? {
-        models.url(for: store.settings.selectedModelFile)?.deletingPathExtension().lastPathComponent
-    }
 
     var body: some View {
         ScrollView {
@@ -146,9 +142,8 @@ struct ComputerView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "iphone").font(.title3).foregroundStyle(Theme.violet).frame(width: 28)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Away from home").font(.subheadline.weight(.semibold))
-                Text(phoneModel.map { "Chats switch to \($0) on this phone until your computer is back." }
-                     ?? "No model on this phone, so chats wait until your computer is back. Download one in Models to keep chatting anywhere.")
+                Text("Nothing runs on this phone").font(.subheadline.weight(.semibold))
+                Text("While this is on, the phone never loads a model. Away from your computer's Wi-Fi, chats wait until it's back. Turn this off to use a model on the phone.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

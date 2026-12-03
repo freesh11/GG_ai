@@ -336,20 +336,16 @@ final class ChatController: ObservableObject {
         }
     }
 
-    /// The computer's model when it's set up and answers; otherwise the phone's own model.
+    /// With Computer mode on, only the computer's model is used: the phone never loads or runs one
+    /// (a loaded one is freed), and chats wait if the computer can't be reached. Otherwise the phone's model.
     static func activeEngine(store: DataStore, models: ModelManager,
                              onLoading: (String) -> Void = { _ in }) async throws -> ChatEngine {
         let link = store.settings.computer
-        if link.enabled, link.baseURL != nil {
-            do {
-                try await RemoteEngine.shared.connect(link)
-                return RemoteEngine.shared
-            } catch {
-                // Away from home Wi-Fi: use the phone's model if there is one.
-                if error as? RemoteError != .unreachable || models.url(for: store.settings.selectedModelFile) == nil {
-                    throw error
-                }
-            }
+        if link.enabled {
+            if LlamaEngine.shared.loadedPath != nil || loading != nil { await unloadModel() }
+            guard link.baseURL != nil else { throw RemoteError.unreachable }
+            try await RemoteEngine.shared.connect(link)
+            return RemoteEngine.shared
         }
         try await ensureModel(store: store, models: models, onLoading: onLoading)
         return LlamaEngine.shared
@@ -390,7 +386,7 @@ final class ChatController: ObservableObject {
 
     /// Reads this chat into the model while you're typing, so sending only has to read your new message.
     func prewarm() {
-        guard !isGenerating, !prewarming, resumeMode == nil,
+        guard !isGenerating, !prewarming, resumeMode == nil, !store.settings.computer.enabled,
               UIApplication.shared.applicationState == .active,
               let card = store.character(characterID) else { return }
         prewarming = true
