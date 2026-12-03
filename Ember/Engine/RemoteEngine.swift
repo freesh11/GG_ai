@@ -33,6 +33,10 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
     private var template: String?
     private var modelName = ""
     private var checkedAt: Date?
+    private var speed = 0.0
+
+    /// Tokens a second of the last reply written on the computer.
+    var lastSpeed: Double { locked { speed } }
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
@@ -134,6 +138,7 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
             }
             throw mapped(error)
         }
+        if box.speed > 0 { locked { speed = box.speed } }
         return GenResult(text: box.text, reason: box.reason, tokens: box.tokens, tokensPerSecond: box.speed)
     }
 
