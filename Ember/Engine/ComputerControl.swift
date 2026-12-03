@@ -40,6 +40,17 @@ enum ComputerControl {
         _ = try await call("cancel", link: link, body: [:])
     }
 
+    /// Memory vectors from the PC's bge-small (CPU only there too). Needs a System Helper that has /embed.
+    static func embed(_ texts: [String], link: ComputerLink) async throws -> [[Float]] {
+        let data = try await call("embed", link: link, body: ["input": texts])
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = obj["data"] as? [[String: Any]], items.count == texts.count else {
+            throw RemoteError.server(500, "Couldn't read memory vectors from your computer.")
+        }
+        return items.sorted { ($0["index"] as? Int ?? 0) < ($1["index"] as? Int ?? 0) }
+            .map { ($0["embedding"] as? [NSNumber] ?? []).map(\.floatValue) }
+    }
+
     /// Settings › Model (context, 8-bit cache, GPU) runs the PC's engine while Computer is on.
     /// Sends them when they differ from what the PC has; the PC restarts its engine to apply them.
     @MainActor static func syncSettings(store: DataStore) async {
@@ -51,7 +62,7 @@ enum ComputerControl {
 
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 5
+        c.timeoutIntervalForRequest = 30 // the PC may be starting its memory model
         return URLSession(configuration: c)
     }()
 

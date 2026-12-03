@@ -203,12 +203,13 @@ final class ChatController: ObservableObject {
                 }
             }
             do {
+                MemoryKeeper.shared.pause(card.id) // the background memory pass waits for your message
                 let engine = try await activeEngine()
                 var chat = store.chat(for: card)
                 let settings = store.settings
                 let preset = settings.preset(chat.presetID ?? card.presetID)
                 let kind = engine.templateKind(override: settings.generation.templateOverride)
-                let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
+                var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
                                             chatNote: chat.authorsNote, kind: kind,
                                             anchorCharacter: settings.generation.characterAnchor)
 
@@ -231,8 +232,30 @@ final class ChatController: ObservableObject {
                 streamingText = mode == .continueLast ? prefill : ""
 
                 status = "Reading chat…"
-                let sent = await fitHistory(history, builder: builder, prefill: prefill,
-                                            maxTokens: preset.maxTokens, settings: settings.generation, engine: engine)
+                var limit: Int?
+                var mem: ChatMemory?
+                if settings.generation.memory {
+                    let m = MemoryKeeper.shared.memory(for: chat)
+                    mem = m
+                    builder.summary = m.summary
+                    builder.facts = m.facts.text
+                    // Room for ~6,000 tokens of recent chat on top of the fixed parts (plus ~700 for recalled messages).
+                    let fixed = await engine.countTokens(messages: builder.messages(history: []), addAssistant: true,
+                                                         templateOverride: settings.generation.templateOverride, suffix: prefill) ?? 0
+                    limit = Memory.promptLimit(contextSize: settings.generation.contextSize,
+                                               maxTokens: preset.maxTokens, fixedTokens: fixed + 700)
+                }
+                let sent = await fitHistory(history, builder: builder, prefill: prefill, maxTokens: preset.maxTokens,
+                                            settings: settings.generation, engine: engine, limit: limit)
+                // The 4 older messages (outside what the model reads) closest in meaning to the latest user message.
+                if let mem, sent.count < history.count,
+                   let query = history.last(where: { $0.role == .user })?.text,
+                   let q = try? await Embeddings.embed([query], store: store).first {
+                    let older = Array(history.prefix(history.count - sent.count))
+                    builder.memories = Memory.recall(query: q, from: older, memory: mem).map {
+                        "\($0.role == .user ? "{{user}}" : "{{char}}"): \($0.text.count > 500 ? String($0.text.prefix(500)) + "…" : $0.text)"
+                    }
+                }
 
                 var params = GenParams()
                 params.maxTokens = preset.maxTokens
@@ -316,6 +339,7 @@ final class ChatController: ObservableObject {
                     }
                 }
                 store.updateChat(chat)
+                if !interrupted { MemoryKeeper.shared.afterReply(card: card, store: store, models: models) }
                 if !interrupted && settings.generation.hapticOnReply {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 }
@@ -413,8 +437,9 @@ final class ChatController: ObservableObject {
 
     /// Drops the oldest messages until the prompt fits, keeping room for the reply.
     private func fitHistory(_ history: [ChatMessage], builder: PromptBuilder, prefill: String,
-                            maxTokens: Int, settings: GenerationSettings, engine: ChatEngine) async -> [ChatMessage] {
-        let budget = max(256, settings.contextSize - maxTokens - 64)
+                            maxTokens: Int, settings: GenerationSettings, engine: ChatEngine,
+                            limit: Int? = nil) async -> [ChatMessage] {
+        let budget = limit ?? max(256, settings.contextSize - maxTokens - 64)
         if historyStart >= history.count { historyStart = max(0, history.count - 1) }
         var start = historyStart
         func slice(_ s: Int) -> [ChatMessage] { Array(history[min(s, history.count)...]) }

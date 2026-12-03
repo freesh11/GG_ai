@@ -118,6 +118,14 @@ namespace SystemHelper
             return string.Join(" → ", parts);
         }
         const string EngineExe = "SystemHelperService.exe";
+        // Chat memory: bge-small-en-v1.5 in a second engine on the CPU only (no GPU memory), reachable only from
+        // this PC; the phone gets to it through the key-protected phone port (/embed).
+        const string MemoryExe = "SystemHelperMemory.exe";
+        const int MemoryPort = 8767;
+        const string MemoryModelUrl = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf";
+        Process memoryServer;
+        readonly SemaphoreSlim memoryStarting = new SemaphoreSlim(1, 1);
+        readonly HttpClient memoryHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
 
         // The phone's model list (Ember/Models/ModelManager.swift); the phone also sends its pick with its link.
         public static readonly ModelInfo[] Catalog = {
@@ -302,7 +310,7 @@ namespace SystemHelper
         }
 
         /// Downloads to a .part file and picks up where it left off if interrupted (models are several GB).
-        async Task Download(string url, string dest, string label, CancellationToken ct)
+        async Task Download(string url, string dest, string label, CancellationToken ct, bool track = true)
         {
             string part = dest + ".part";
             long have = File.Exists(part) ? new FileInfo(part).Length : 0;
@@ -316,8 +324,7 @@ namespace SystemHelper
                     r.EnsureSuccessStatusCode();
                     if (r.StatusCode != HttpStatusCode.PartialContent) have = 0;
                     long total = (r.Content.Headers.ContentLength ?? 0) + have;
-                    dlFile = Path.GetFileName(dest);
-                    Interlocked.Exchange(ref dlTotal, total);
+                    if (track) { dlFile = Path.GetFileName(dest); Interlocked.Exchange(ref dlTotal, total); }
                     using (var src = await r.Content.ReadAsStreamAsync())
                     using (var dst = new FileStream(part, have > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write))
                     {
@@ -329,8 +336,8 @@ namespace SystemHelper
                         {
                             await dst.WriteAsync(buf, 0, n, ct);
                             done += n;
-                            Interlocked.Exchange(ref dlDone, done);
-                            if ((DateTime.Now - last).TotalMilliseconds > 500)
+                            if (track) Interlocked.Exchange(ref dlDone, done);
+                            if (track && (DateTime.Now - last).TotalMilliseconds > 500)
                             {
                                 last = DateTime.Now;
                                 SetStatus(total > 0
@@ -341,7 +348,7 @@ namespace SystemHelper
                     }
                 }
             }
-            dlFile = "";
+            if (track) dlFile = "";
             if (File.Exists(dest)) File.Delete(dest);
             File.Move(part, dest);
         }
@@ -413,6 +420,44 @@ namespace SystemHelper
             try { if (!p.HasExited) { p.Kill(); p.WaitForExit(5000); } } catch { }
         }
 
+        /// Makes sure the memory engine is up (downloads its 37 MB model the first time). Safe to call from any thread.
+        async Task<bool> EnsureMemory()
+        {
+            await memoryStarting.WaitAsync();
+            try
+            {
+                if (memoryServer != null && !memoryServer.HasExited) return true;
+                string engine = await EnsureEngine(CancellationToken.None);
+                string exe = Path.Combine(Path.GetDirectoryName(engine), MemoryExe);
+                if (!File.Exists(exe)) File.Copy(engine, exe); // its own name, so restarting the chat engine leaves it alone
+                string model = Path.Combine(Home, "memory", "bge-small-en-v1.5-q8_0.gguf");
+                Directory.CreateDirectory(Path.GetDirectoryName(model));
+                if (!File.Exists(model)) await Download(MemoryModelUrl, model, "Getting memory", CancellationToken.None, track: false);
+                foreach (var stray in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(MemoryExe)))
+                    try { stray.Kill(); stray.WaitForExit(3000); } catch { }
+                string args = $"-m \"{model}\" --embeddings --pooling cls -ngl 0 --device none --host 127.0.0.1 --port {MemoryPort} -c 2048 -b 2048 -ub 512 -np 1 --no-webui";
+                memoryServer = Process.Start(new ProcessStartInfo(exe, args)
+                    { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe) });
+                Log("Started memory engine");
+                for (int i = 0; i < 60 && !memoryServer.HasExited; i++)
+                {
+                    try { if ((await probe.GetAsync($"http://127.0.0.1:{MemoryPort}/health")).IsSuccessStatusCode) return true; } catch { }
+                    await Task.Delay(500);
+                }
+                return false;
+            }
+            catch (Exception ex) { Log("Memory engine problem: " + ex); return false; }
+            finally { memoryStarting.Release(); }
+        }
+
+        /// Passes the phone's {"input": [...]} to the memory engine; answers OpenAI-style {"data": [{"index", "embedding"}]}.
+        (int, string) Embed(string input)
+        {
+            if (!EnsureMemory().GetAwaiter().GetResult()) return (503, "{\"error\":\"The memory model isn't ready on your PC yet.\"}");
+            using (var r = memoryHttp.PostAsync($"http://127.0.0.1:{MemoryPort}/v1/embeddings", new StringContent(input, Encoding.UTF8, "application/json")).GetAwaiter().GetResult())
+                return ((int)r.StatusCode, r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+        }
+
         /// An engine left over from a crash would hold the port.
         static void KillStrays()
         {
@@ -425,6 +470,7 @@ namespace SystemHelper
             quitting = true;
             work?.Cancel();
             StopServer();
+            try { if (memoryServer != null && !memoryServer.HasExited) memoryServer.Kill(); } catch { }
             tray.Visible = false;
             form.Close();
             ExitThread();
@@ -486,11 +532,12 @@ namespace SystemHelper
                         else if (name == "content-length") int.TryParse(value, out length);
                     }
                     string input = "";
-                    if (length > 0 && length < 64_000)
+                    if (length > 0 && length < 4_000_000) // memory batches can carry long messages
                     {
                         var buf = new char[length];
                         int read = 0, n;
-                        while (read < length && (n = reader.Read(buf, read, length - read)) > 0) read += n;
+                        // Content-Length counts bytes; emoji and curly quotes take more than one byte per character.
+                        while (Encoding.UTF8.GetByteCount(buf, 0, read) < length && (n = reader.Read(buf, read, length - read)) > 0) read += n;
                         input = new string(buf, 0, read);
                     }
                     string path = request.Split(' ').Skip(1).FirstOrDefault() ?? "";
@@ -514,6 +561,7 @@ namespace SystemHelper
                     else if (path.StartsWith("/state")) body = StateJson();
                     else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);
                     else if (path.StartsWith("/settings")) (code, body) = SettingsFromPhone(input);
+                    else if (path.StartsWith("/embed")) (code, body) = Embed(input);
                     else if (path.StartsWith("/cancel"))
                     {
                         ui.Post(async _ =>

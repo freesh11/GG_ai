@@ -136,6 +136,7 @@ struct SettingsView: View {
                     Toggle(onComputer ? "Use GPU" : "Use GPU (Metal)", isOn: $store.settings.generation.useGPU)
                     Toggle("Fast compact memory (8-bit cache)", isOn: $store.settings.generation.compactCache)
                     Toggle("Show text while it's written", isOn: $store.settings.generation.streamText)
+                    Toggle("Long-term memory", isOn: $store.settings.generation.memory)
                 } header: { Text(onComputer ? "Model · on your computer" : "Model") } footer: {
                     Text(onComputer
                          ? "Computer is on, so context size, GPU and compact memory run your PC's engine; changing them restarts it there. A PC can usually handle 16384 or more."

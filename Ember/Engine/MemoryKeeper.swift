@@ -1,0 +1,144 @@
+import Foundation
+
+/// Keeps each chat's long-term memory: saves it, adds meaning vectors for new messages after every reply,
+/// and every 15 messages has the chat model update the rolling summary and the sticky facts.
+/// Runs in the background on whichever engine chats use (the PC in Computer mode) and steps aside the
+/// moment you send a message.
+@MainActor
+final class MemoryKeeper {
+    static let shared = MemoryKeeper()
+
+    private var cache: [UUID: ChatMemory] = [:]
+    private var running: [UUID: CancelToken] = [:]
+    private let dir: URL = {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Memory/Chats", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
+    /// This chat's memory. A cleared or brand-new chat gets a fresh one.
+    func memory(for chat: Chat) -> ChatMemory {
+        var m = cache[chat.characterID] ?? load(chat.characterID)
+        if let first = m.firstMessageID, first != chat.messages.first?.id { m = ChatMemory() }
+        m.summarizedCount = min(m.summarizedCount, chat.messages.count)
+        cache[chat.characterID] = m
+        return m
+    }
+
+    /// Stops the background pass so a new message isn't kept waiting.
+    func pause(_ characterID: UUID) {
+        running[characterID]?.cancel()
+        running[characterID] = nil
+    }
+
+    func afterReply(card: CharacterCard, store: DataStore, models: ModelManager) {
+        guard store.settings.generation.memory else { return }
+        pause(card.id)
+        let cancel = CancelToken()
+        running[card.id] = cancel
+        Task { await work(card: card, store: store, models: models, cancel: cancel) }
+    }
+
+    private func work(card: CharacterCard, store: DataStore, models: ModelManager, cancel: CancelToken) async {
+        let chat = store.chat(for: card)
+        var mem = memory(for: chat)
+        mem.firstMessageID = chat.messages.first?.id
+
+        // 1. Meaning vectors for messages that don't have a current one, newest first, a few dozen per pass
+        //    (older chats fill in over the next replies).
+        let missing = Array(chat.messages.reversed().filter { !$0.text.isEmpty && mem.vector(for: $0) == nil }.prefix(48))
+        for start in stride(from: 0, to: missing.count, by: 16) {
+            if cancel.isCancelled { break }
+            let batch = Array(missing[start..<min(start + 16, missing.count)])
+            guard let vectors = try? await Embeddings.embed(batch.map(\.text), store: store),
+                  vectors.count == batch.count else { break }
+            for (m, v) in zip(batch, vectors) {
+                mem.vectors[m.id.uuidString] = .init(hash: Memory.hash(m.text), floats: v)
+            }
+        }
+        let ids = Set(chat.messages.map { $0.id.uuidString })
+        mem.vectors = mem.vectors.filter { ids.contains($0.key) }
+        save(mem, card.id)
+
+        // 2. Every 15 new messages: fold them into the summary and facts.
+        guard !cancel.isCancelled, chat.messages.count - mem.summarizedCount >= 15,
+              let update = await summarize(chat, mem: mem, card: card, store: store, models: models, cancel: cancel),
+              !cancel.isCancelled else { return }
+        mem.summary = update.0
+        mem.facts = update.1
+        mem.summarizedCount += update.2
+        save(mem, card.id)
+        if running[card.id] === cancel { running[card.id] = nil }
+    }
+
+    private func summarize(_ chat: Chat, mem: ChatMemory, card: CharacterCard, store: DataStore, models: ModelManager,
+                           cancel: CancelToken) async -> (String, MemoryFacts, Int)? {
+        guard let engine = try? await ChatController.activeEngine(store: store, models: models) else { return nil }
+        let settings = store.settings
+        let user = settings.persona.name, char = card.name
+
+        // Up to 30 new messages, as many as fit comfortably in the context (about 3 characters a token).
+        let room = max(2_000, (settings.generation.contextSize - 1_400) * 3)
+        var chunk: [ChatMessage] = []
+        var used = 0
+        for m in chat.messages[mem.summarizedCount...].prefix(30) {
+            let line = "\(m.role == .user ? user : char): \(m.text)"
+            if !chunk.isEmpty && used + line.count > room { break }
+            chunk.append(m)
+            used += line.count + 2
+        }
+        let transcript = chunk.map { "\($0.role == .user ? user : char): \($0.text)" }.joined(separator: "\n\n")
+        let currentFacts = (try? JSONEncoder().encode(mem.facts)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+
+        let system = """
+        You keep the long-term memory of an ongoing roleplay between \(user) and \(char). Read the summary so far, \
+        the current facts and the new messages, then answer with one JSON object and nothing else:
+        {"summary": "the whole story so far in 6-10 sentences, past tense: key events, places, names, promises", \
+        "user": ["lasting facts about \(user): name, looks, likes, past"], \
+        "relationship": ["how \(char) and \(user) stand with each other now"], \
+        "plot": ["open story threads, plans and promises still to happen"]}
+        Keep facts that are still true, update ones that changed, drop ones that no longer apply. \
+        Each fact is one short sentence; at most 8 per list.
+        """
+        let input = """
+        Summary so far:
+        \(mem.summary.isEmpty ? "(none yet)" : mem.summary)
+
+        Current facts:
+        \(currentFacts)
+
+        New messages:
+        \(transcript)
+        """
+        var params = GenParams()
+        params.maxTokens = 500
+        params.temperature = 0.3
+        params.stopStrings = ["<|im_end|>", "<|eot_id|>", "</s>", "<end_of_turn>"]
+        guard let result = try? await engine.generate(
+                messages: [PromptMessage(role: "system", content: system), PromptMessage(role: "user", content: input)],
+                templateOverride: settings.generation.templateOverride, prefill: "{", params: params,
+                cancel: cancel, update: { _ in }),
+              result.reason != .cancelled, result.reason != .interrupted,
+              let update = Memory.parseUpdate("{" + result.text)
+        else { return nil }
+        return (update.summary, update.facts, chunk.count)
+    }
+
+    // MARK: Files
+
+    private func url(_ id: UUID) -> URL { dir.appendingPathComponent(id.uuidString + ".json") }
+
+    private func load(_ id: UUID) -> ChatMemory {
+        guard let data = try? Data(contentsOf: url(id)),
+              let m = try? JSONDecoder().decode(ChatMemory.self, from: data) else { return ChatMemory() }
+        return m
+    }
+
+    private func save(_ m: ChatMemory, _ id: UUID) {
+        cache[id] = m
+        let target = url(id)
+        guard let data = try? JSONEncoder().encode(m) else { return }
+        Task.detached(priority: .utility) { try? data.write(to: target, options: .atomic) }
+    }
+}

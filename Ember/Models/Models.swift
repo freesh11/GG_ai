@@ -216,6 +216,8 @@ struct GenerationSettings: Codable, Hashable {
     var chatTextSize = 1
     /// Light buzz when a reply arrives.
     var hapticOnReply = true
+    /// Long-term memory: rolling summary, recalled older messages and sticky facts.
+    var memory = true
 
     init() {}
 
@@ -240,6 +242,7 @@ struct GenerationSettings: Codable, Hashable {
         characterAnchor = try c.decodeIfPresent(Bool.self, forKey: .characterAnchor) ?? d.characterAnchor
         chatTextSize = try c.decodeIfPresent(Int.self, forKey: .chatTextSize) ?? d.chatTextSize
         hapticOnReply = try c.decodeIfPresent(Bool.self, forKey: .hapticOnReply) ?? d.hapticOnReply
+        memory = try c.decodeIfPresent(Bool.self, forKey: .memory) ?? d.memory
     }
 }
 
