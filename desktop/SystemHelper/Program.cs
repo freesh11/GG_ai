@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -16,6 +17,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -53,6 +55,8 @@ namespace SystemHelper
         public int Context = 16384;
         public bool AutoStart = true;
         public bool Firewall;
+        public string ModelTitle = "", ModelUrl = "", Template = "";
+        public bool Compact = true, Gpu = true;
 
         static string FilePath => Path.Combine(Helper.Home, "config.txt");
 
@@ -73,6 +77,11 @@ namespace SystemHelper
                     case "context": int.TryParse(v, out c.Context); break;
                     case "autostart": c.AutoStart = v == "1"; break;
                     case "firewall": c.Firewall = v == "1"; break;
+                    case "modeltitle": c.ModelTitle = v; break;
+                    case "modelurl": c.ModelUrl = v; break;
+                    case "template": c.Template = v; break;
+                    case "compact": c.Compact = v == "1"; break;
+                    case "gpu": c.Gpu = v == "1"; break;
                 }
             }
             if (c.Port <= 0) c.Port = 8765;
@@ -81,7 +90,9 @@ namespace SystemHelper
         }
 
         public void Save() => File.WriteAllLines(FilePath, new[] {
-            "model=" + Model, "key=" + Key, "port=" + Port, "context=" + Context, "autostart=" + (AutoStart ? "1" : "0"), "firewall=" + (Firewall ? "1" : "0") });
+            "model=" + Model, "key=" + Key, "port=" + Port, "context=" + Context, "autostart=" + (AutoStart ? "1" : "0"), "firewall=" + (Firewall ? "1" : "0"),
+            "modeltitle=" + ModelTitle, "modelurl=" + ModelUrl, "template=" + Template,
+            "compact=" + (Compact ? "1" : "0"), "gpu=" + (Gpu ? "1" : "0") });
     }
 
     class Helper : ApplicationContext
@@ -108,18 +119,20 @@ namespace SystemHelper
         }
         const string EngineExe = "SystemHelperService.exe";
 
-        // Same models as the phone's list, at the bigger Q4_K_M size a PC can afford.
+        // The phone's model list (Ember/Models/ModelManager.swift); the phone also sends its pick with its link.
         public static readonly ModelInfo[] Catalog = {
-            new ModelInfo("Lyra v4 12B Abliterated", "MN-12B-Lyra-v4-Heretic.i1-Q4_K_M.gguf",
-                "https://huggingface.co/mradermacher/MN-12B-Lyra-v4-Heretic-i1-GGUF/resolve/main/MN-12B-Lyra-v4-Heretic.i1-Q4_K_M.gguf", "chatml"),
-            new ModelInfo("Violet Lotus 12B Abliterated", "MN-Violet-Lotus-12B-Heretic.i1-Q4_K_M.gguf",
-                "https://huggingface.co/mradermacher/MN-Violet-Lotus-12B-Heretic-i1-GGUF/resolve/main/MN-Violet-Lotus-12B-Heretic.i1-Q4_K_M.gguf", "chatml"),
-            new ModelInfo("Mag-Mell 12B Uncensored", "MN-12B-Mag-Mell-R1-Uncensored.i1-Q4_K_M.gguf",
-                "https://huggingface.co/mradermacher/MN-12B-Mag-Mell-R1-Uncensored-i1-GGUF/resolve/main/MN-12B-Mag-Mell-R1-Uncensored.i1-Q4_K_M.gguf", "chatml"),
             new ModelInfo("Lumimaid v0.2 8B", "Lumimaid-v0.2-8B-Q4_K_M-imat.gguf",
                 "https://huggingface.co/Lewdiculous/Lumimaid-v0.2-8B-GGUF-IQ-Imatrix/resolve/main/Lumimaid-v0.2-8B-Q4_K_M-imat.gguf", "llama3"),
+            new ModelInfo("Mag-Mell 12B Uncensored", "MN-12B-Mag-Mell-R1-Uncensored.i1-IQ4_XS.gguf",
+                "https://huggingface.co/mradermacher/MN-12B-Mag-Mell-R1-Uncensored-i1-GGUF/resolve/main/MN-12B-Mag-Mell-R1-Uncensored.i1-IQ4_XS.gguf", "chatml"),
+            new ModelInfo("Lyra v4 12B Abliterated", "MN-12B-Lyra-v4-Heretic.i1-IQ4_XS.gguf",
+                "https://huggingface.co/mradermacher/MN-12B-Lyra-v4-Heretic-i1-GGUF/resolve/main/MN-12B-Lyra-v4-Heretic.i1-IQ4_XS.gguf", "chatml"),
+            new ModelInfo("Violet Lotus 12B Abliterated", "MN-Violet-Lotus-12B-Heretic.i1-IQ4_XS.gguf",
+                "https://huggingface.co/mradermacher/MN-Violet-Lotus-12B-Heretic-i1-GGUF/resolve/main/MN-Violet-Lotus-12B-Heretic.i1-IQ4_XS.gguf", "chatml"),
             new ModelInfo("Stheno v3.2 8B Abliterated", "L3-8B-Stheno-v3.2-abliterated.Q4_K_M.gguf",
                 "https://huggingface.co/mradermacher/L3-8B-Stheno-v3.2-abliterated-GGUF/resolve/main/L3-8B-Stheno-v3.2-abliterated.Q4_K_M.gguf", "llama3"),
+            new ModelInfo("Hermes 3 3B Abliterated", "Hermes-3-Llama-3.2-3B-abliterated.Q5_K_M.gguf",
+                "https://huggingface.co/mradermacher/Hermes-3-Llama-3.2-3B-abliterated-GGUF/resolve/main/Hermes-3-Llama-3.2-3B-abliterated.Q5_K_M.gguf", "chatml"),
         };
 
         public readonly Config Cfg;
@@ -133,6 +146,9 @@ namespace SystemHelper
         readonly HttpClient http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         readonly HttpClient probe = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
         volatile string modelTitle = "";
+        volatile string dlFile = "", lastError = "";
+        long dlDone, dlTotal;
+        Config previous; // the model to go back to if a download is cancelled
         volatile bool ready;
         /// The phone may fetch the key only while this window is open (someone is at the PC).
         public volatile bool PairingOpen;
@@ -220,18 +236,27 @@ namespace SystemHelper
         /// (Re)starts the engine with the chosen model, downloading what's missing first.
         public async Task StartAsync()
         {
-            StopServer();
             work?.Cancel();
             var cts = work = new CancellationTokenSource();
+            lastError = "";
             try
             {
+                // Downloads happen while the current model keeps running; it's swapped only once the new one is here.
                 string exe = await EnsureEngine(cts.Token);
                 string model = await EnsureModel(cts.Token);
                 if (cts.IsCancellationRequested) return;
+                StopServer();
                 Launch(exe, model);
+                previous = null;
             }
-            catch (OperationCanceledException) { }
-            catch (Exception ex) { Log("Problem: " + ex); SetStatus("Problem: " + Describe(ex)); }
+            catch (OperationCanceledException) { dlFile = ""; }
+            catch (Exception ex)
+            {
+                dlFile = "";
+                lastError = Describe(ex);
+                Log("Problem: " + ex);
+                SetStatus("Problem: " + lastError);
+            }
         }
 
         async Task<string> EnsureEngine(CancellationToken ct)
@@ -270,8 +295,9 @@ namespace SystemHelper
             if (Cfg.Model == "") throw new Exception("choose a model.");
             string path = Path.IsPathRooted(Cfg.Model) ? Cfg.Model : Path.Combine(ModelsDir, Cfg.Model);
             if (File.Exists(path)) return path;
-            var info = Catalog.FirstOrDefault(m => m.File == Cfg.Model) ?? throw new Exception("the model file is missing. Choose it again.");
-            await Download(info.Url, path, "Downloading " + info.Title, ct);
+            string url = Catalog.FirstOrDefault(m => m.File == Cfg.Model)?.Url ?? Cfg.ModelUrl;
+            if (string.IsNullOrEmpty(url)) throw new Exception("the model file is missing. Choose it again.");
+            await Download(url, path, "Downloading " + Title(), ct);
             return path;
         }
 
@@ -290,6 +316,8 @@ namespace SystemHelper
                     r.EnsureSuccessStatusCode();
                     if (r.StatusCode != HttpStatusCode.PartialContent) have = 0;
                     long total = (r.Content.Headers.ContentLength ?? 0) + have;
+                    dlFile = Path.GetFileName(dest);
+                    Interlocked.Exchange(ref dlTotal, total);
                     using (var src = await r.Content.ReadAsStreamAsync())
                     using (var dst = new FileStream(part, have > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write))
                     {
@@ -301,6 +329,7 @@ namespace SystemHelper
                         {
                             await dst.WriteAsync(buf, 0, n, ct);
                             done += n;
+                            Interlocked.Exchange(ref dlDone, done);
                             if ((DateTime.Now - last).TotalMilliseconds > 500)
                             {
                                 last = DateTime.Now;
@@ -312,6 +341,7 @@ namespace SystemHelper
                     }
                 }
             }
+            dlFile = "";
             if (File.Exists(dest)) File.Delete(dest);
             File.Move(part, dest);
         }
@@ -319,9 +349,12 @@ namespace SystemHelper
         void Launch(string exe, string model)
         {
             KillStrays();
-            var info = Catalog.FirstOrDefault(m => m.File == Path.GetFileName(model));
+            string template = Cfg.Template != "" ? Cfg.Template : Catalog.FirstOrDefault(m => m.File == Path.GetFileName(model))?.Template;
             string args = $"-m \"{model}\" --host 0.0.0.0 --port {Cfg.Port} --api-key {Cfg.Key} -c {Cfg.Context} -np 1 --no-webui";
-            if (info?.Template != null) args += " --chat-template " + info.Template;
+            if (!string.IsNullOrEmpty(template)) args += " --chat-template " + template;
+            // 8-bit KV cache (half the memory) needs flash attention; GPU off keeps every layer on the CPU.
+            args += Cfg.Compact ? " -ctk q8_0 -ctv q8_0 -fa on" : " -fa auto";
+            if (!Cfg.Gpu) args += " -ngl 0";
             var p = new Process
             {
                 StartInfo = new ProcessStartInfo(exe, args)
@@ -341,7 +374,7 @@ namespace SystemHelper
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             server = p;
-            string title = info?.Title ?? Path.GetFileNameWithoutExtension(model);
+            string title = Title();
             modelTitle = title;
             ready = false;
             SetStatus("Starting " + title + "…");
@@ -399,6 +432,9 @@ namespace SystemHelper
 
         public bool Quitting => quitting;
 
+        string Title() => Cfg.ModelTitle != "" ? Cfg.ModelTitle
+            : Catalog.FirstOrDefault(m => m.File == Cfg.Model)?.Title ?? Path.GetFileNameWithoutExtension(Cfg.Model);
+
         public void WindowHidden()
         {
             if (toldAboutTray || quitting) return;
@@ -437,15 +473,33 @@ namespace SystemHelper
                     client.ReceiveTimeout = 3000;
                     client.SendTimeout = 3000;
                     var stream = client.GetStream();
-                    var reader = new StreamReader(stream, Encoding.ASCII);
+                    var reader = new StreamReader(stream, Encoding.UTF8);
                     string request = reader.ReadLine() ?? "";
-                    string header;
-                    while (!string.IsNullOrEmpty(header = reader.ReadLine())) { }
+                    string header, auth = "";
+                    int length = 0;
+                    while (!string.IsNullOrEmpty(header = reader.ReadLine()))
+                    {
+                        int c = header.IndexOf(':');
+                        if (c < 0) continue;
+                        string name = header.Substring(0, c).Trim().ToLowerInvariant(), value = header.Substring(c + 1).Trim();
+                        if (name == "authorization") auth = value;
+                        else if (name == "content-length") int.TryParse(value, out length);
+                    }
+                    string input = "";
+                    if (length > 0 && length < 64_000)
+                    {
+                        var buf = new char[length];
+                        int read = 0, n;
+                        while (read < length && (n = reader.Read(buf, read, length - read)) > 0) read += n;
+                        input = new string(buf, 0, read);
+                    }
                     string path = request.Split(' ').Skip(1).FirstOrDefault() ?? "";
                     int code = 200;
                     string body;
+                    bool authed = auth == "Bearer " + Cfg.Key;
+
                     if (path.StartsWith("/hello"))
-                        body = $"{{\"app\":\"SystemHelper\",\"port\":{Cfg.Port},\"model\":\"{Json(modelTitle)}\",\"ready\":{(ready ? "true" : "false")}}}";
+                        body = $"{{\"app\":\"SystemHelper\",\"port\":{Cfg.Port},\"model\":\"{Json(modelTitle)}\",\"ready\":{B(ready)}}}";
                     else if (path.StartsWith("/pair") && PairingOpen)
                     {
                         body = $"{{\"key\":\"{Cfg.Key}\",\"port\":{Cfg.Port}}}";
@@ -456,7 +510,24 @@ namespace SystemHelper
                         code = 403;
                         body = "{\"error\":\"Open System Helper on your PC, then search again.\"}";
                     }
+                    else if (!authed) { code = 401; body = "{\"error\":\"Wrong key.\"}"; }
+                    else if (path.StartsWith("/state")) body = StateJson();
+                    else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);
+                    else if (path.StartsWith("/settings")) (code, body) = SettingsFromPhone(input);
+                    else if (path.StartsWith("/cancel"))
+                    {
+                        ui.Post(async _ =>
+                        {
+                            work?.Cancel();
+                            dlFile = "";
+                            if (previous != null) { Cfg.Model = previous.Model; Cfg.ModelTitle = previous.ModelTitle; Cfg.ModelUrl = previous.ModelUrl; Cfg.Template = previous.Template; Cfg.Save(); previous = null; }
+                            SetStatus("Download stopped.");
+                            if (server == null && Cfg.Model != "") await StartAsync();
+                        }, null);
+                        body = "{}";
+                    }
                     else { code = 404; body = "{}"; }
+
                     var data = Encoding.UTF8.GetBytes(body);
                     var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {(code == 200 ? "OK" : "No")}\r\nContent-Type: application/json\r\nContent-Length: {data.Length}\r\nConnection: close\r\n\r\n");
                     stream.Write(head, 0, head.Length);
@@ -464,6 +535,70 @@ namespace SystemHelper
                 }
             }
             catch { } // a phone that hung up
+        }
+
+        static string B(bool b) => b ? "true" : "false";
+
+        string StateJson()
+        {
+            string file = dlFile;
+            string downloading = file == "" ? "null"
+                : $"{{\"file\":\"{Json(file)}\",\"done\":{Interlocked.Read(ref dlDone)},\"total\":{Interlocked.Read(ref dlTotal)}}}";
+            var have = Directory.GetFiles(ModelsDir, "*.gguf").Select(f => "\"" + Json(Path.GetFileName(f)) + "\"");
+            return "{" +
+                $"\"current\":\"{Json(Path.GetFileName(Cfg.Model))}\",\"title\":\"{Json(Title())}\",\"ready\":{B(ready && server != null)}," +
+                $"\"status\":\"{Json(Status)}\",\"error\":\"{Json(lastError)}\",\"downloading\":{downloading}," +
+                $"\"downloaded\":[{string.Join(",", have)}],\"context\":{Cfg.Context},\"compact\":{B(Cfg.Compact)},\"gpu\":{B(Cfg.Gpu)}" +
+                "}";
+        }
+
+        static Dictionary<string, object> Parse(string json)
+        {
+            try { return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json) ?? new Dictionary<string, object>(); }
+            catch { return new Dictionary<string, object>(); }
+        }
+
+        /// The phone picked a model from its list: {title, file, url, template}. Downloads it if needed, then switches.
+        (int, string) UseFromPhone(string input)
+        {
+            var d = Parse(input);
+            string file = d.TryGetValue("file", out var f) ? f as string ?? "" : "";
+            string url = d.TryGetValue("url", out var u) ? u as string ?? "" : "";
+            // Only a plain .gguf name and an https link: the phone can't point this at other files or places.
+            if (file == "" || file != Path.GetFileName(file) || !file.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)
+                || !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return (400, "{\"error\":\"That model can't be used.\"}");
+            string template = d.TryGetValue("template", out var t) ? t as string ?? "" : "";
+            if (template != "" && template != "chatml" && template != "llama3" && template != "mistral") template = "";
+            string title = d.TryGetValue("title", out var ti) ? ti as string ?? "" : "";
+            ui.Post(async _ =>
+            {
+                if (Cfg.Model != file && previous == null)
+                    previous = new Config { Model = Cfg.Model, ModelTitle = Cfg.ModelTitle, ModelUrl = Cfg.ModelUrl, Template = Cfg.Template };
+                Cfg.Model = file; Cfg.ModelTitle = title; Cfg.ModelUrl = url; Cfg.Template = template;
+                Cfg.Save();
+                form.Fill();
+                await StartAsync();
+            }, null);
+            return (200, "{}");
+        }
+
+        /// Engine settings from the phone's Settings › Model: {context, compact, gpu}. Restarts the engine.
+        (int, string) SettingsFromPhone(string input)
+        {
+            var d = Parse(input);
+            int context = d.TryGetValue("context", out var c) && c is int ci ? ci : Cfg.Context;
+            if (context < 1024 || context > 131072) return (400, "{\"error\":\"Context size out of range.\"}");
+            bool compact = d.TryGetValue("compact", out var k) && k is bool kb ? kb : Cfg.Compact;
+            bool gpu = d.TryGetValue("gpu", out var g) && g is bool gb ? gb : Cfg.Gpu;
+            if (context == Cfg.Context && compact == Cfg.Compact && gpu == Cfg.Gpu) return (200, "{}");
+            ui.Post(async _ =>
+            {
+                Cfg.Context = context; Cfg.Compact = compact; Cfg.Gpu = gpu;
+                Cfg.Save();
+                if (Cfg.Model != "") await StartAsync();
+            }, null);
+            return (200, "{}");
         }
 
         static string Json(string s) => (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
@@ -556,8 +691,6 @@ namespace SystemHelper
             flow.Controls.Add(key);
 
             flow.Controls.Add(Heading("Model"));
-            models.Items.AddRange(Helper.Catalog);
-            models.Items.Add(OwnFile);
             flow.Controls.Add(models);
             flow.Controls.Add(status);
 
@@ -576,16 +709,20 @@ namespace SystemHelper
             Fill();
         }
 
-        void Fill()
+        /// Also called when the phone switches the model.
+        public void Fill()
         {
             address.Text = helper.Address;
             key.Text = helper.Cfg.Key;
             status.Text = helper.Status;
+            models.Items.Clear();
+            models.Items.AddRange(Helper.Catalog);
+            models.Items.Add(OwnFile);
             var current = Helper.Catalog.FirstOrDefault(m => m.File == helper.Cfg.Model);
             if (current != null) models.SelectedItem = current;
             else if (helper.Cfg.Model != "")
             {
-                models.Items.Insert(0, Path.GetFileName(helper.Cfg.Model));
+                models.Items.Insert(0, helper.Cfg.ModelTitle != "" ? helper.Cfg.ModelTitle : Path.GetFileName(helper.Cfg.Model));
                 models.SelectedIndex = 0;
             }
             else models.SelectedIndex = 0;
@@ -594,6 +731,7 @@ namespace SystemHelper
         async void UseModel()
         {
             string choice;
+            bool fromList = true;
             if (models.SelectedItem is ModelInfo m) choice = m.File;
             else if ((models.SelectedItem as string) == OwnFile)
             {
@@ -603,8 +741,9 @@ namespace SystemHelper
                     choice = d.FileName;
                 }
             }
-            else choice = helper.Cfg.Model; // the custom file already in use
+            else { choice = helper.Cfg.Model; fromList = false; } // the model already in use
             helper.Cfg.Model = choice;
+            if (fromList) helper.Cfg.ModelTitle = helper.Cfg.ModelUrl = helper.Cfg.Template = "";
             helper.Cfg.Save();
             await helper.StartAsync();
         }
