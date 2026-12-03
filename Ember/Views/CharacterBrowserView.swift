@@ -11,7 +11,7 @@ struct CharacterBrowserView: View {
 
     static let sites: [(name: String, url: String)] = [
         ("Chub", "https://chub.ai/characters"),
-        ("Character Tavern", "https://character-tavern.com"),
+        ("Character Tavern", "https://character-tavern.com/search/cards"),
     ]
 
     var body: some View {
