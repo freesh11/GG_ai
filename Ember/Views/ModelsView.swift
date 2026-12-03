@@ -63,7 +63,7 @@ struct ModelsView: View {
                 }
 
                 Section {
-                    ForEach(ModelManager.suggestions) { s in
+                    ForEach(ModelManager.suggestions.filter { !$0.pcOnly }) { s in
                         let have = models.files.contains { $0.name == s.file }
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {

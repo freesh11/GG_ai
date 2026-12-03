@@ -81,8 +81,10 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
     func generate(messages: [PromptMessage], templateOverride: String?, prefill: String, params: GenParams,
                   cancel: CancelToken, update: @escaping (String) -> Void) async throws -> GenResult {
         guard let formatted = format(messages, addAssistant: true) else { throw EngineError.templateFailed }
+        // Qwen 3 models write a long <think> section first; this empty one is their official "answer directly" switch.
+        let skipThinking = locked { modelName }.lowercased().contains("qwen3") ? "<think>\n\n</think>\n\n" : ""
         let body: [String: Any] = [
-            "prompt": formatted + prefill, "stream": true, "cache_prompt": true,
+            "prompt": formatted + skipThinking + prefill, "stream": true, "cache_prompt": true,
             "n_predict": params.maxTokens, "temperature": params.temperature,
             "top_k": params.topK, "top_p": params.topP, "min_p": params.minP,
             "repeat_penalty": params.repeatPenalty, "repeat_last_n": params.repeatLastN,

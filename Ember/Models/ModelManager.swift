@@ -17,6 +17,8 @@ struct SuggestedModel: Identifiable {
     var sizeGB: Double
     /// Chat template to use ("llama3" or "chatml"), so nothing leaks into replies.
     var template: String
+    /// Too big for a phone: offered only for the computer (Settings › Computer).
+    var pcOnly = false
 }
 
 /// Manages GGUF files in Documents/Models (also visible in the Files app under "On My iPhone › Ember").
@@ -68,6 +70,10 @@ final class ModelManager: NSObject, ObservableObject {
               file: "Hermes-3-Llama-3.2-3B-abliterated.Q5_K_M.gguf",
               url: "https://huggingface.co/mradermacher/Hermes-3-Llama-3.2-3B-abliterated-GGUF/resolve/main/Hermes-3-Llama-3.2-3B-abliterated.Q5_K_M.gguf",
               sizeGB: 2.3, template: "chatml"),
+        .init(title: "Qwen 3.6 35B-A3B", note: "Computer only. Big and smart, but fast: only 3B of it works at a time. Not uncensored.",
+              file: "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf",
+              url: "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf",
+              sizeGB: 17.7, template: "chatml", pcOnly: true),
     ]
 
     private override init() {
