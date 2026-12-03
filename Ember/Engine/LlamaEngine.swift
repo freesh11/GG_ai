@@ -154,13 +154,15 @@ final class LlamaEngine: @unchecked Sendable {
 
     /// Formats messages with the model's chat template (or an override name such as "chatml" or "llama3").
     private func applyTemplate(_ messages: [PromptMessage], addAssistant: Bool, override: String?) -> String? {
-        let candidates: [String] = {
-            var list: [String] = []
-            if let o = override, !o.isEmpty { list.append(o) }
-            if let b = builtInTemplate { list.append(b) }
-            list.append("chatml")
-            return list
-        }()
+        var candidates: [String] = []
+        if let o = override, !o.isEmpty { candidates.append(o) }
+        if let b = builtInTemplate { candidates.append(b) }
+        return LlamaEngine.format(messages, addAssistant: addAssistant, templates: candidates)
+    }
+
+    /// Formats messages with the first template that works (a template's text, or a name like "chatml"), else ChatML.
+    static func format(_ messages: [PromptMessage], addAssistant: Bool, templates: [String]) -> String? {
+        let candidates = templates + ["chatml"]
         let roles = messages.map { strdup($0.role)! }
         let contents = messages.map { strdup($0.content)! }
         defer {
@@ -190,7 +192,11 @@ final class LlamaEngine: @unchecked Sendable {
 
     /// Which family of template is in use, so the prompt builder can place notes safely.
     func templateKind(override: String?) -> TemplateKind {
-        let t = (override?.isEmpty == false ? override! : (builtInTemplate ?? "chatml")).lowercased()
+        LlamaEngine.kind(of: override?.isEmpty == false ? override! : (builtInTemplate ?? "chatml"))
+    }
+
+    static func kind(of template: String) -> TemplateKind {
+        let t = template.lowercased()
         if t.contains("<|im_start|>") || t == "chatml" { return .chatml }
         if t.contains("<|start_header_id|>") || t == "llama3" { return .llama3 }
         if t.contains("[inst]") || t.hasPrefix("mistral") { return .mistral }

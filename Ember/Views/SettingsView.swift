@@ -30,6 +30,8 @@ struct SettingsView: View {
                          : "The app opens as a working calculator. Type \(store.settings.unlockCode) and press = to open your chats. It locks again whenever you leave the app, or tap the lock on the Chats screen. Clear the code to turn this off.")
                 }
 
+                ComputerSection()
+
                 Section("Reply styles") {
                     Picker("Default style", selection: $store.settings.defaultPresetID) {
                         ForEach(store.settings.presets) { p in Text(p.name).tag(p.id) }
@@ -188,5 +190,57 @@ struct PresetEditor: View {
         .spaceBackground()
         .navigationTitle(preset.name)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Settings › Computer: run chats on the PC through the System Helper app.
+struct ComputerSection: View {
+    @EnvironmentObject var store: DataStore
+    @State private var testing = false
+    @State private var result: String?
+
+    var body: some View {
+        Section {
+            Toggle("Run chats on my computer", isOn: $store.settings.computer.enabled)
+            if store.settings.computer.enabled {
+                TextField("Address, like 192.168.1.20", text: $store.settings.computer.address)
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Key", text: $store.settings.computer.key)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.body.monospaced())
+                Button {
+                    test()
+                } label: {
+                    HStack {
+                        Text("Test connection")
+                        Spacer()
+                        if testing { ProgressView() }
+                    }
+                }
+                .disabled(testing || store.settings.computer.baseURL == nil)
+                if let result { Text(result).font(.footnote).foregroundStyle(.secondary) }
+            }
+        } header: { Text("Computer") } footer: {
+            Text("Run the bigger, faster model on your Windows PC with the System Helper app. Right-click its tray icon › Phone setup for the address and key. Same Wi-Fi only; when your computer can't be reached, chats use the model on this phone.")
+        }
+        .onChange(of: store.settings.computer) { _, _ in result = nil }
+    }
+
+    private func test() {
+        testing = true
+        result = nil
+        let link = store.settings.computer
+        Task {
+            defer { testing = false }
+            do {
+                let model = try await RemoteEngine.shared.connect(link, force: true)
+                result = "Connected. Your computer is running \(model)."
+            } catch {
+                result = error.localizedDescription
+            }
+        }
     }
 }

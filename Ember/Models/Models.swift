@@ -243,8 +243,27 @@ struct GenerationSettings: Codable, Hashable {
     }
 }
 
+/// Runs chats on the user's PC (the "System Helper" tray app, which hosts llama-server) over Wi-Fi.
+struct ComputerLink: Codable, Equatable {
+    var enabled = false
+    /// "192.168.1.20" or "192.168.1.20:8765".
+    var address = ""
+    var key = ""
+
+    var baseURL: URL? {
+        var a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !a.isEmpty else { return nil }
+        if !a.contains("://") { a = "http://" + a }
+        guard var c = URLComponents(string: a), c.host?.isEmpty == false else { return nil }
+        if c.port == nil { c.port = 8765 }
+        c.path = "/"
+        return c.url
+    }
+}
+
 struct AppSettings: Codable {
     var persona = UserPersona()
+    var computer = ComputerLink()
     var generation = GenerationSettings()
     var presets: [StylePreset] = [.chai, .janitor]
     var defaultPresetID: UUID = StylePreset.chaiID
@@ -262,6 +281,7 @@ struct AppSettings: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         persona = try c.decodeIfPresent(UserPersona.self, forKey: .persona) ?? UserPersona()
         generation = try c.decodeIfPresent(GenerationSettings.self, forKey: .generation) ?? GenerationSettings()
+        computer = (try? c.decodeIfPresent(ComputerLink.self, forKey: .computer)) ?? ComputerLink()
         presets = try c.decodeIfPresent([StylePreset].self, forKey: .presets) ?? [.chai, .janitor]
         if presets.isEmpty { presets = [.chai, .janitor] }
         defaultPresetID = try c.decodeIfPresent(UUID.self, forKey: .defaultPresetID) ?? StylePreset.chaiID

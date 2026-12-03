@@ -57,6 +57,10 @@ targets:
           - UIInterfaceOrientationPortrait
         # Shows the app's Documents folder in the Files app, so you can drop .gguf files in.
         UIFileSharingEnabled: true
+        # Chats can run on the user's PC over Wi-Fi (plain http to a local address).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Connects to your computer on the same Wi-Fi.
         LSSupportsOpeningDocumentsInPlace: true
         # Bundled open-source fonts (licenses in Ember/Fonts/Licenses).
         UIAppFonts:

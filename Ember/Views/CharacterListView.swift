@@ -33,7 +33,7 @@ struct CharacterListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if models.url(for: store.settings.selectedModelFile) == nil {
+                if models.url(for: store.settings.selectedModelFile) == nil && !store.settings.computer.enabled {
                     Section {
                         Button(action: openModels) {
                             Label("Pick or download a model first", systemImage: "exclamationmark.triangle.fill")

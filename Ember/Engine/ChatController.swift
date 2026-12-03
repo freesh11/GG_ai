@@ -137,17 +137,16 @@ final class ChatController: ObservableObject {
                 self.status = nil
             }
             do {
-                try await ensureModel()
+                let engine = try await activeEngine()
                 status = nil
                 let chat = store.chat(for: card)
                 let settings = store.settings
                 let preset = settings.preset(chat.presetID ?? card.presetID)
-                let engine = LlamaEngine.shared
                 let kind = engine.templateKind(override: settings.generation.templateOverride)
                 let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
                                             chatNote: chat.authorsNote, kind: kind, anchorCharacter: false)
                 let sent = await fitHistory(chat.messages, builder: builder, prefill: "",
-                                            maxTokens: 120, settings: settings.generation)
+                                            maxTokens: 120, settings: settings.generation, engine: engine)
                 var msgs = builder.messages(history: sent, includeNote: false)
                 let ask = builder.macros("Now write {{user}}'s next message in this roleplay, in first person as {{user}} (not {{char}}): what {{user}} says, and any actions in *asterisks*. Keep it short, 1–2 sentences, and fitting the scene. Write only {{user}}'s message, nothing else.")
                 if kind == .chatml || kind == .llama3 {
@@ -204,11 +203,10 @@ final class ChatController: ObservableObject {
                 }
             }
             do {
-                try await ensureModel()
+                let engine = try await activeEngine()
                 var chat = store.chat(for: card)
                 let settings = store.settings
                 let preset = settings.preset(chat.presetID ?? card.presetID)
-                let engine = LlamaEngine.shared
                 let kind = engine.templateKind(override: settings.generation.templateOverride)
                 let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
                                             chatNote: chat.authorsNote, kind: kind,
@@ -234,7 +232,7 @@ final class ChatController: ObservableObject {
 
                 status = "Reading chat…"
                 let sent = await fitHistory(history, builder: builder, prefill: prefill,
-                                            maxTokens: preset.maxTokens, settings: settings.generation)
+                                            maxTokens: preset.maxTokens, settings: settings.generation, engine: engine)
 
                 var params = GenParams()
                 params.maxTokens = preset.maxTokens
@@ -332,10 +330,29 @@ final class ChatController: ObservableObject {
         }
     }
 
-    private func ensureModel() async throws {
-        try await ChatController.ensureModel(store: store, models: models) { [weak self] name in
+    private func activeEngine() async throws -> ChatEngine {
+        try await ChatController.activeEngine(store: store, models: models) { [weak self] name in
             self?.status = "Loading \(name)…"
         }
+    }
+
+    /// The computer's model when it's set up and answers; otherwise the phone's own model.
+    static func activeEngine(store: DataStore, models: ModelManager,
+                             onLoading: (String) -> Void = { _ in }) async throws -> ChatEngine {
+        let link = store.settings.computer
+        if link.enabled, link.baseURL != nil {
+            do {
+                try await RemoteEngine.shared.connect(link)
+                return RemoteEngine.shared
+            } catch {
+                // Away from home Wi-Fi: use the phone's model if there is one.
+                if error as? RemoteError != .unreachable || models.url(for: store.settings.selectedModelFile) == nil {
+                    throw error
+                }
+            }
+        }
+        try await ensureModel(store: store, models: models, onLoading: onLoading)
+        return LlamaEngine.shared
     }
 
     /// Loads the selected model if it isn't loaded yet. Safe to call from several places at once.
@@ -368,7 +385,7 @@ final class ChatController: ObservableObject {
 
     /// Loads the model in the background as soon as the chats are opened, so the first message is quick.
     static func preload(store: DataStore, models: ModelManager) {
-        Task { try? await ensureModel(store: store, models: models) }
+        Task { _ = try? await activeEngine(store: store, models: models) }
     }
 
     /// Reads this chat into the model while you're typing, so sending only has to read your new message.
@@ -380,17 +397,17 @@ final class ChatController: ObservableObject {
         Task {
             defer { self.prewarming = false }
             do {
-                try await ensureModel()
+                let engine = try await activeEngine()
                 if !isGenerating { status = nil }
                 guard !isGenerating, let chat = store.chats[characterID] else { return }
                 let settings = store.settings
                 let preset = settings.preset(chat.presetID ?? card.presetID)
                 let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset, chatNote: chat.authorsNote,
-                                            kind: LlamaEngine.shared.templateKind(override: settings.generation.templateOverride))
+                                            kind: engine.templateKind(override: settings.generation.templateOverride))
                 let sent = await fitHistory(chat.messages, builder: builder, prefill: "",
-                                            maxTokens: preset.maxTokens, settings: settings.generation)
+                                            maxTokens: preset.maxTokens, settings: settings.generation, engine: engine)
                 guard !isGenerating else { return }
-                try await LlamaEngine.shared.prefill(messages: builder.messages(history: sent, includeNote: false),
+                try await engine.prefill(messages: builder.messages(history: sent, includeNote: false),
                                                      templateOverride: settings.generation.templateOverride)
             } catch {
                 // Not important: the reply will just read the whole chat when you send.
@@ -400,8 +417,7 @@ final class ChatController: ObservableObject {
 
     /// Drops the oldest messages until the prompt fits, keeping room for the reply.
     private func fitHistory(_ history: [ChatMessage], builder: PromptBuilder, prefill: String,
-                            maxTokens: Int, settings: GenerationSettings) async -> [ChatMessage] {
-        let engine = LlamaEngine.shared
+                            maxTokens: Int, settings: GenerationSettings, engine: ChatEngine) async -> [ChatMessage] {
         let budget = max(256, settings.contextSize - maxTokens - 64)
         if historyStart >= history.count { historyStart = max(0, history.count - 1) }
         var start = historyStart
