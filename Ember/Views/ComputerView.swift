@@ -5,6 +5,8 @@ struct ComputerView: View {
     @EnvironmentObject var store: DataStore
     @ObservedObject private var models = ModelManager.shared
     @State private var state = Status.idle
+    @State private var searching = false
+    @State private var searchResult: String?
 
     enum Status: Equatable { case idle, checking, connected(String), failed(String) }
 
@@ -90,6 +92,22 @@ struct ComputerView: View {
 
     private var connectionCard: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Button { search() } label: {
+                HStack {
+                    Label(searching ? "Searching your Wi-Fi…" : "Find my computer", systemImage: "wifi")
+                        .font(.body.weight(.semibold))
+                    Spacer()
+                    if searching { ProgressView() }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .background(Theme.accentGradient.opacity(0.9), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .foregroundStyle(.white)
+            }
+            .disabled(searching)
+            if let searchResult {
+                Text(searchResult).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Toggle(isOn: $store.settings.computer.enabled) {
                 Label("Run chats on my computer", systemImage: "bolt.horizontal.circle")
             }
@@ -152,8 +170,8 @@ struct ComputerView: View {
             .tint(Theme.scarlet)
             .padding(.leading, 36)
             step(2, "Pick a model and press Use this model. It downloads once, then starts by itself whenever you sign in.")
-            step(3, "Type the Address and Key it shows into the boxes above.")
-            step(4, "Keep the phone on the same Wi-Fi. If it won't connect, press Phone can't connect on the PC.")
+            step(3, "With the System Helper window open on the PC, tap Find my computer. After that the phone finds it by itself every time you unlock.")
+            step(4, "Keep the phone on the same Wi-Fi. If it can't be found, press Phone can't connect on the PC.")
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -172,6 +190,16 @@ struct ComputerView: View {
     }
 
     // MARK: Checking
+
+    private func search() {
+        searching = true
+        searchResult = nil
+        Task {
+            searchResult = await ComputerFinder.autoConnect(store: store, userAsked: true)
+            searching = false
+            await check(now: true)
+        }
+    }
 
     /// `now: false` waits a moment first, so typing the address doesn't fire a check per letter.
     private func check(now: Bool) async {

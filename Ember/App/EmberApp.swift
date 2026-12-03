@@ -95,6 +95,8 @@ struct RootView: View {
         .task(id: showChats) {
             // Start loading the model as soon as the chats open, so the first reply doesn't wait for it.
             if showChats {
+                // Look for the PC first, so the phone's own model isn't loaded for nothing.
+                await ComputerFinder.autoConnect(store: store)
                 ChatController.preload(store: store, models: models)
                 await AppUpdater.shared.checkForUpdate()
             }

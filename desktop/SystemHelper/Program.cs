@@ -12,6 +12,7 @@ using System.Net.Http.Headers;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -86,7 +87,23 @@ namespace SystemHelper
         public static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SystemHelper");
         static readonly string ServerDir = Path.Combine(Home, "engine");
         static readonly string ModelsDir = Path.Combine(Home, "models");
-        public static string LogPath => Path.Combine(Home, "engine.log");
+        public static string LogPath => Path.Combine(Home, "log.txt");
+        static readonly object logLock = new object();
+
+        public static void Log(string line)
+        {
+            lock (logLock)
+                try { File.AppendAllText(LogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {line}\r\n"); } catch { }
+        }
+
+        /// .NET hides the useful part ("could not resolve host", "SSL", "403") in inner exceptions.
+        static string Describe(Exception ex)
+        {
+            var parts = new System.Collections.Generic.List<string>();
+            for (var e = ex; e != null; e = e.InnerException)
+                if (!parts.Contains(e.Message)) parts.Add(e.Message);
+            return string.Join(" → ", parts);
+        }
         const string EngineExe = "SystemHelperService.exe";
 
         // Same models as the phone's list, at the bigger Q4_K_M size a PC can afford.
@@ -113,6 +130,11 @@ namespace SystemHelper
         readonly SynchronizationContext ui;
         readonly HttpClient http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         readonly HttpClient probe = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        volatile string modelTitle = "";
+        volatile bool ready;
+        /// The phone may fetch the key only while this window is open (someone is at the PC).
+        public volatile bool PairingOpen;
+        bool toldAboutTray;
         Process server;
         CancellationTokenSource work;
         int restarts;
@@ -122,6 +144,8 @@ namespace SystemHelper
         {
             Directory.CreateDirectory(Home);
             Directory.CreateDirectory(ModelsDir);
+            try { if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 5_000_000) File.Delete(LogPath); } catch { }
+            Log("System Helper started");
             Cfg = Config.Load();
             if (Cfg.Key == "") { Cfg.Key = NewKey(); Cfg.Save(); }
             InstallSelf();
@@ -141,6 +165,7 @@ namespace SystemHelper
 
             new Thread(() => { while (true) { show.WaitOne(); ui.Post(_ => ShowWindow(), null); } }) { IsBackground = true }.Start();
 
+            StartFinder();
             if (!background || Cfg.Model == "") ShowWindow();
             if (Cfg.Model != "") _ = StartAsync();
         }
@@ -203,7 +228,7 @@ namespace SystemHelper
                 Launch(exe, model);
             }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { SetStatus("Problem: " + ex.Message); }
+            catch (Exception ex) { Log("Problem: " + ex); SetStatus("Problem: " + Describe(ex)); }
         }
 
         async Task<string> EnsureEngine(CancellationToken ct)
@@ -212,10 +237,15 @@ namespace SystemHelper
                 ? Directory.GetFiles(ServerDir, EngineExe, SearchOption.AllDirectories).FirstOrDefault() : null;
             if (found != null) return found;
 
-            SetStatus("Getting the engine…");
-            string url = await FindEngine(ct);
             string zip = Path.Combine(Home, "engine.zip");
-            await Download(url, zip, "Getting the engine", ct);
+            Exception last = null;
+            foreach (var url in EngineUrls)
+            {
+                try { await Download(url, zip, "Getting the engine", ct); last = null; break; }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { last = ex; Log($"Engine download from {url} failed: {ex}"); }
+            }
+            if (last != null) throw new Exception("couldn't download the engine: " + Describe(last), last);
             if (Directory.Exists(ServerDir)) Directory.Delete(ServerDir, true);
             ZipFile.ExtractToDirectory(zip, ServerDir);
             File.Delete(zip);
@@ -226,30 +256,11 @@ namespace SystemHelper
             return renamed;
         }
 
-        /// The engine tested with this app ships next to it; if that's ever missing, take the newest llama.cpp
-        /// release that has the Windows Vulkan build (the very latest one sometimes doesn't have its files yet).
-        async Task<string> FindEngine(CancellationToken ct)
-        {
-            const string bundled = "https://github.com/freesh11/GG_ai/releases/download/desktop/engine.zip";
-            try
-            {
-                using (var head = new HttpRequestMessage(HttpMethod.Head, bundled))
-                using (var r = await probe.SendAsync(head, ct))
-                    if (r.IsSuccessStatusCode) return bundled;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch { }
-            using (var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"))
-            {
-                req.Headers.UserAgent.ParseAdd("SystemHelper");
-                var r = await http.SendAsync(req, ct);
-                if (!r.IsSuccessStatusCode) throw new Exception($"GitHub didn't answer ({(int)r.StatusCode}). Check the internet connection and press Use this model again.");
-                var m = Regex.Match(await r.Content.ReadAsStringAsync(),
-                    "\"browser_download_url\"\\s*:\\s*\"([^\"]+-bin-win-vulkan-x64\\.zip)\"");
-                if (!m.Success) throw new Exception("couldn't find the engine download.");
-                return m.Groups[1].Value;
-            }
-        }
+        // The engine tested with this app ships next to it; the same build straight from llama.cpp is the backup.
+        static readonly string[] EngineUrls = {
+            "https://github.com/freesh11/GG_ai/releases/download/desktop/engine.zip",
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-win-vulkan-x64.zip",
+        };
 
         async Task<string> EnsureModel(CancellationToken ct)
         {
@@ -318,16 +329,18 @@ namespace SystemHelper
                 },
                 EnableRaisingEvents = true,
             };
-            var log = new StreamWriter(new FileStream(LogPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
-            DataReceivedEventHandler write = (s, e) => { if (e.Data != null) lock (log) try { log.WriteLine(e.Data); } catch (ObjectDisposedException) { } };
+            Log("Starting engine: " + model);
+            DataReceivedEventHandler write = (s, e) => { if (e.Data != null) Log(e.Data); };
             p.OutputDataReceived += write;
             p.ErrorDataReceived += write;
-            p.Exited += (s, e) => ui.Post(_ => { lock (log) log.Dispose(); OnExit(p); }, null);
+            p.Exited += (s, e) => ui.Post(_ => OnExit(p), null);
             p.Start();
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             server = p;
             string title = info?.Title ?? Path.GetFileNameWithoutExtension(model);
+            modelTitle = title;
+            ready = false;
             SetStatus("Starting " + title + "…");
             _ = WaitReady(p, title);
         }
@@ -339,7 +352,7 @@ namespace SystemHelper
                 try
                 {
                     var r = await probe.GetAsync($"http://127.0.0.1:{Cfg.Port}/health");
-                    if (r.IsSuccessStatusCode) { restarts = 0; SetStatus("Running · " + title); return; }
+                    if (r.IsSuccessStatusCode) { restarts = 0; ready = true; SetStatus("Running · " + title); return; }
                 }
                 catch { }
                 await Task.Delay(1000);
@@ -383,6 +396,75 @@ namespace SystemHelper
 
         public bool Quitting => quitting;
 
+        public void WindowHidden()
+        {
+            if (toldAboutTray || quitting) return;
+            toldAboutTray = true;
+            tray.ShowBalloonTip(4000, "System Helper is still running",
+                "Your phone can keep using this PC. Open it again from the tray icon (^ by the clock).", ToolTipIcon.Info);
+        }
+
+        // MARK: Phone finder
+
+        public const int FinderPort = 8766;
+
+        /// Answers the phone's Wi-Fi search: /hello says who we are, /pair hands over the key while the window is open.
+        void StartFinder()
+        {
+            var listener = new TcpListener(IPAddress.Any, FinderPort);
+            try { listener.Start(); }
+            catch (Exception ex) { Log("Phone finder couldn't start: " + ex.Message); return; }
+            Task.Run(async () =>
+            {
+                while (true)
+                {
+                    TcpClient client;
+                    try { client = await listener.AcceptTcpClientAsync(); } catch { return; }
+                    _ = Task.Run(() => Answer(client));
+                }
+            });
+        }
+
+        void Answer(TcpClient client)
+        {
+            try
+            {
+                using (client)
+                {
+                    client.ReceiveTimeout = 3000;
+                    client.SendTimeout = 3000;
+                    var stream = client.GetStream();
+                    var reader = new StreamReader(stream, Encoding.ASCII);
+                    string request = reader.ReadLine() ?? "";
+                    string header;
+                    while (!string.IsNullOrEmpty(header = reader.ReadLine())) { }
+                    string path = request.Split(' ').Skip(1).FirstOrDefault() ?? "";
+                    int code = 200;
+                    string body;
+                    if (path.StartsWith("/hello"))
+                        body = $"{{\"app\":\"SystemHelper\",\"port\":{Cfg.Port},\"model\":\"{Json(modelTitle)}\",\"ready\":{(ready ? "true" : "false")}}}";
+                    else if (path.StartsWith("/pair") && PairingOpen)
+                    {
+                        body = $"{{\"key\":\"{Cfg.Key}\",\"port\":{Cfg.Port}}}";
+                        SetStatus("Your phone is connected" + (ready ? " · " + modelTitle : ". Getting the model ready…"));
+                    }
+                    else if (path.StartsWith("/pair"))
+                    {
+                        code = 403;
+                        body = "{\"error\":\"Open System Helper on your PC, then search again.\"}";
+                    }
+                    else { code = 404; body = "{}"; }
+                    var data = Encoding.UTF8.GetBytes(body);
+                    var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {(code == 200 ? "OK" : "No")}\r\nContent-Type: application/json\r\nContent-Length: {data.Length}\r\nConnection: close\r\n\r\n");
+                    stream.Write(head, 0, head.Length);
+                    stream.Write(data, 0, data.Length);
+                }
+            }
+            catch { } // a phone that hung up
+        }
+
+        static string Json(string s) => (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+
         // MARK: Helpers
 
         public string Address => LanIP() + (Cfg.Port == 8765 ? "" : ":" + Cfg.Port);
@@ -413,14 +495,15 @@ namespace SystemHelper
         /// Lets the phone through Windows Firewall on private (home) networks. Asks for admin once.
         public void AllowThroughFirewall()
         {
-            string exe = Directory.Exists(ServerDir)
+            string engine = Directory.Exists(ServerDir)
                 ? Directory.GetFiles(ServerDir, EngineExe, SearchOption.AllDirectories).FirstOrDefault() : null;
-            if (exe == null) { MessageBox.Show("Wait until the engine has been downloaded, then try again.", "System Helper"); return; }
+            string self = Application.ExecutablePath;
+            string rule(string name, string exe) =>
+                $"netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow program=\"{exe}\" enable=yes profile=private";
+            string cmd = rule("System Helper", self) + (engine != null ? " & " + rule("System Helper engine", engine) : "");
             try
             {
-                Process.Start(new ProcessStartInfo("netsh",
-                    $"advfirewall firewall add rule name=\"System Helper\" dir=in action=allow program=\"{exe}\" enable=yes profile=private")
-                    { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
+                Process.Start(new ProcessStartInfo("cmd.exe", "/c " + cmd) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
             }
             catch { } // turned down at the admin prompt
         }
@@ -453,7 +536,7 @@ namespace SystemHelper
 
             flow.Controls.Add(Heading("Phone setup"));
             flow.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(400, 0),
-                Text = "On your phone: Settings › Computer › Run chats on my computer, then type these in. The phone must be on the same Wi-Fi." });
+                Text = "Your phone finds this PC by itself on the same Wi-Fi after you unlock it. While this window is open it can also pick up the key. To set it up by hand: Settings › Computer on the phone, then type these in." });
             flow.Controls.Add(new Label { Text = "Address", AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
             flow.Controls.Add(address);
             flow.Controls.Add(new Label { Text = "Key", AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
@@ -474,7 +557,6 @@ namespace SystemHelper
             AcceptButton = Btn("Use this model", UseModel);
             Btn("Phone can't connect", helper.AllowThroughFirewall);
             Btn("Open log", () => { if (File.Exists(Helper.LogPath)) Process.Start("notepad.exe", "\"" + Helper.LogPath + "\""); });
-            Btn("Quit", helper.Quit);
             flow.Controls.Add(buttons);
 
             helper.StatusChanged += () => status.Text = helper.Status;
@@ -517,13 +599,14 @@ namespace SystemHelper
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
+            helper.PairingOpen = Visible;
             if (Visible) address.Text = helper.Address; // Wi-Fi may have changed
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             // Closing the window keeps it running in the tray.
-            if (!helper.Quitting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+            if (!helper.Quitting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); helper.WindowHidden(); }
             base.OnFormClosing(e);
         }
     }
