@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// Finds the System Helper app on this Wi-Fi so the phone connects to the PC without typing anything.
 /// System Helper answers on port 8766: /hello says who it is, /pair gives the key while its window is open on the PC.
@@ -35,6 +36,11 @@ enum ComputerFinder {
 
         let lastHost = link.baseURL?.host
         let blocked = Flag()
+        let browser = askForLocalNetwork(blocked)
+        defer { browser.cancel() }
+        guard let hosts = subnetHosts() else {
+            return "Your phone isn't on Wi-Fi. Join the same Wi-Fi as your computer, then tap Find my computer."
+        }
         var found = await find(preferring: lastHost, blocked: blocked)
         if found == nil {
             // The first search can run while iOS is still asking for local-network permission.
@@ -45,7 +51,8 @@ enum ComputerFinder {
             if blocked.on {
                 return "Calculator isn't allowed on your local network. Turn it on in iPhone Settings › Privacy & Security › Local Network › Calculator, then tap Find my computer."
             }
-            return "Couldn't find your computer on this Wi-Fi. On the PC, open System Helper and press Phone can't connect (choose Yes), and check both are on the same Wi-Fi."
+            let range = hosts.first.map { $0.split(separator: ".").prefix(3).joined(separator: ".") } ?? "?"
+            return "Couldn't find your computer. This phone searched \(hosts.count) addresses starting \(range). — the Address in System Helper on the PC should start the same way; if not, they're on different networks. If it does, press Phone can't connect on the PC and choose Yes."
         }
         link.address = found.port == 8765 ? found.host : "\(found.host):\(found.port)"
         if let key = await pair(host: found.host) { link.key = key }
@@ -57,6 +64,20 @@ enum ComputerFinder {
         store.settings.computer = link
         return found.model.isEmpty ? "Connected to your computer. It's getting the model ready."
                                    : "Connected to your computer (\(found.model))."
+    }
+
+    /// iOS doesn't always ask for local-network access for plain web requests, but browsing for a Bonjour
+    /// service always does (and lists the app under Settings › Privacy › Local Network). It also reports
+    /// for certain when access is off. Keep the returned browser alive for the search, then cancel it.
+    static func askForLocalNetwork(_ blocked: Flag) -> NWBrowser {
+        let browser = NWBrowser(for: .bonjour(type: "_systemhelper._tcp", domain: nil), using: .tcp)
+        browser.stateUpdateHandler = { state in
+            if case .waiting(let error) = state, case .dns(let code) = error, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) {
+                blocked.on = true
+            }
+        }
+        browser.start(queue: .main)
+        return browser
     }
 
     /// Asks every address on this Wi-Fi at once; the last known one is tried first.

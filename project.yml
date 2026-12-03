@@ -61,6 +61,9 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Connects to your computer on the same Wi-Fi.
+        # Browsing for this makes iOS ask for local-network access reliably (see ComputerFinder).
+        NSBonjourServices:
+          - _systemhelper._tcp
         LSSupportsOpeningDocumentsInPlace: true
         # Bundled open-source fonts (licenses in Ember/Fonts/Licenses).
         UIAppFonts:
