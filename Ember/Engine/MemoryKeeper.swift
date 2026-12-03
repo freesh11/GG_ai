@@ -96,7 +96,7 @@ final class MemoryKeeper {
         the current facts and the new messages, then answer with one JSON object and nothing else:
         {"summary": "the whole story so far in 6-10 sentences, past tense: key events, places, names, promises", \
         "user": ["lasting facts about \(user): name, looks, likes, past"], \
-        "relationship": ["how \(char) and \(user) stand with each other now"], \
+        "relationship": ["how \(char) feels about \(user) and where they stand now: warmth, trust, tension, affection"], \
         "plot": ["open story threads, plans and promises still to happen"]}
         Keep facts that are still true, update ones that changed, drop ones that no longer apply. \
         Each fact is one short sentence; at most 8 per list.

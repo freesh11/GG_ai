@@ -86,7 +86,7 @@ struct PromptBuilder {
         var core = card.personality.trimmingCharacters(in: .whitespacesAndNewlines)
         if core.isEmpty { core = PromptBuilder.leadingSentences(card.description, maxChars: 320) }
         guard !core.isEmpty else { return "" }
-        return "Keep {{char}}'s personality (but follow the scene as it is now, and keep the tone set by the style note below): \(core)"
+        return "Keep {{char}}'s personality and feelings (following the scene as it is now): \(core)"
     }
 
     static func leadingSentences(_ text: String, maxChars: Int) -> String {
