@@ -34,6 +34,8 @@ struct GenParams {
     var dryMultiplier: Double = 0.8
     var dryBase: Double = 1.75
     var dryAllowedLength: Int = 2
+    /// XTC: sometimes skips the most predictable word choices (PC only; 0 = off).
+    var xtcProbability: Double = 0
     var stopStrings: [String] = []
     var seed: UInt32 = UInt32.random(in: 0..<UInt32.max)
 }

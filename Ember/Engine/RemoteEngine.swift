@@ -95,6 +95,7 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
             "dry_allowed_length": params.dryAllowedLength, "dry_penalty_last_n": max(params.repeatLastN, 512),
             "dry_sequence_breakers": ["\n", ":", "\"", "*"],
             "stop": params.stopStrings, "seed": Int(params.seed),
+            "xtc_probability": params.xtcProbability, "xtc_threshold": 0.1,
         ]
         let req = try request("completion", body: body, timeout: 300)
 

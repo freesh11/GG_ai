@@ -207,7 +207,8 @@ final class ChatController: ObservableObject {
                 let engine = try await activeEngine()
                 var chat = store.chat(for: card)
                 let settings = store.settings
-                let preset = settings.preset(chat.presetID ?? card.presetID, model: (engine as? RemoteEngine)?.currentModel ?? "")
+                let preset = settings.preset(chat.presetID ?? card.presetID, model: (engine as? RemoteEngine)?.currentModel ?? "",
+                                             turn: chat.messages.count)
                 let kind = engine.templateKind(override: settings.generation.templateOverride)
                 var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
                                             chatNote: chat.authorsNote, kind: kind,
@@ -264,6 +265,7 @@ final class ChatController: ObservableObject {
                 var params = GenParams()
                 params.maxTokens = preset.maxTokens
                 params.temperature = preset.temperature
+                if preset.systemPrompt == StylePreset.chaiFullPrompt { params.xtcProbability = 0.5 }
                 params.topK = settings.generation.topK
                 params.topP = settings.generation.topP
                 params.minP = settings.generation.minP
