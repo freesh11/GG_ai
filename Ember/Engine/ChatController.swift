@@ -27,6 +27,8 @@ final class ChatController: ObservableObject {
     /// A load in progress, so two callers never load the same model twice.
     private static var loading: (config: LoadedConfig, task: Task<Void, Error>)?
     private var prewarming = false
+    /// The chat window (`historyStart`) was worked out by a real reply in this session.
+    private var windowKnown = false
 
     /// One controller per character, kept alive so a reply in progress survives the screen being rebuilt
     /// (for example when the calculator lock closes the chats).
@@ -200,6 +202,8 @@ final class ChatController: ObservableObject {
                 // If the reply was cut off and we're already back on screen, carry on right away.
                 if self.resumeMode != nil {
                     DispatchQueue.main.async { self.resumeIfNeeded() }
+                } else {
+                    DispatchQueue.main.async { self.prewarm() } // ready the next reply while you read this one
                 }
             }
             do {
@@ -416,8 +420,9 @@ final class ChatController: ObservableObject {
     }
 
     /// Reads this chat into the model while you're typing, so sending only has to read your new message.
+    /// In Computer mode this runs on the PC, never the phone.
     func prewarm() {
-        guard !isGenerating, !prewarming, resumeMode == nil, !store.settings.computer.enabled,
+        guard !isGenerating, !prewarming, resumeMode == nil,
               UIApplication.shared.applicationState == .active,
               let card = store.character(characterID) else { return }
         prewarming = true
@@ -428,11 +433,24 @@ final class ChatController: ObservableObject {
                 if !isGenerating { status = nil }
                 guard !isGenerating, let chat = store.chats[characterID] else { return }
                 let settings = store.settings
-                let preset = settings.preset(chat.presetID ?? card.presetID)
-                let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset, chatNote: chat.authorsNote,
+                let remote = engine as? RemoteEngine
+                let preset = settings.preset(chat.presetID ?? card.presetID, model: remote?.currentModel ?? "")
+                var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset, chatNote: chat.authorsNote,
                                             kind: engine.templateKind(override: settings.generation.templateOverride))
-                let sent = await fitHistory(chat.messages, builder: builder, prefill: "",
+                if preset.systemPrompt == StylePreset.chaiFullPrompt {
+                    builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
+                }
+                let sent: [ChatMessage]
+                if remote != nil {
+                    // Qwen 3.5/3.6 on the PC can only pick up from a snapshot near the end of a prompt it has read.
+                    // Reading exactly the start the next reply will share (same window, no memory or style note)
+                    // leaves a snapshot there, so sending only reads your new message. Measured: 41 tokens, not the chat.
+                    guard windowKnown, chat.messages.last?.role == .character else { return }
+                    sent = Array(chat.messages[min(historyStart, chat.messages.count)...])
+                } else {
+                    sent = await fitHistory(chat.messages, builder: builder, prefill: "",
                                             maxTokens: preset.maxTokens, settings: settings.generation, engine: engine)
+                }
                 guard !isGenerating else { return }
                 try await engine.prefill(messages: builder.messages(history: sent, includeNote: false),
                                                      templateOverride: settings.generation.templateOverride)
@@ -477,6 +495,7 @@ final class ChatController: ObservableObject {
             }
         }
         historyStart = start
+        windowKnown = true
         return slice(start)
     }
 }
