@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var store: DataStore
     @State private var stopText = ""
+    @State private var birthPick = Date()
+    @State private var confirmBirthday = false
 
     private let contextSizes = [2048, 4096, 6144, 8192, 12288, 16384, 24576, 32768]
     private var onComputer: Bool { store.settings.computer.enabled }
@@ -23,6 +25,30 @@ struct SettingsView: View {
                     TextField("About you (optional): looks, personality…", text: $store.settings.persona.description, axis: .vertical)
                         .lineLimit(2...6)
                 } header: { Text("You") } footer: { Text("Replaces {{user}} in cards and prompts.") }
+
+                Section {
+                    if let birth = store.settings.birthDate {
+                        LabeledContent("Birthday", value: birth.formatted(date: .long, time: .omitted))
+                        if store.settings.isAdult {
+                            Toggle("NSFW", isOn: $store.settings.matureContent)
+                        } else {
+                            Text("NSFW is only for adults 18 and over.").foregroundStyle(.secondary)
+                        }
+                    } else {
+                        DatePicker("Birthday", selection: $birthPick, in: ...Date(), displayedComponents: .date)
+                        Button("Confirm birthday") { confirmBirthday = true }
+                    }
+                } header: { Text("NSFW") } footer: {
+                    Text(store.settings.birthDate == nil
+                         ? "Enter your birthday to unlock NSFW (18+ only). It can't be changed later."
+                         : store.settings.nsfw
+                           ? "On: characters can write explicit adult scenes with explicit language, only ever between adults."
+                           : "Off: romance stays non-explicit and fades to black.")
+                }
+                .alert("Is \(birthPick.formatted(date: .long, time: .omitted)) your birthday?", isPresented: $confirmBirthday) {
+                    Button("Confirm") { store.settings.birthDate = Calendar.current.startOfDay(for: birthPick) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { Text("You can't change it later.") }
 
                 Section {
                     TextField("Unlock code", text: Binding(

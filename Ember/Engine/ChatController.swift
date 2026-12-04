@@ -145,8 +145,9 @@ final class ChatController: ObservableObject {
                 let settings = store.settings
                 let preset = settings.preset(chat.presetID ?? card.presetID)
                 let kind = engine.templateKind(override: settings.generation.templateOverride)
-                let builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
+                var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
                                             chatNote: chat.authorsNote, kind: kind, anchorCharacter: false)
+                builder.nsfw = settings.nsfw
                 let sent = await fitHistory(chat.messages, builder: builder, prefill: "",
                                             maxTokens: 120, settings: settings.generation, engine: engine)
                 var msgs = builder.messages(history: sent, includeNote: false)
@@ -217,6 +218,7 @@ final class ChatController: ObservableObject {
                 var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
                                             chatNote: chat.authorsNote, kind: kind,
                                             anchorCharacter: settings.generation.characterAnchor)
+                builder.nsfw = settings.nsfw
                 if preset.systemPrompt == StylePreset.chaiFullPrompt {
                     // The greeting this chat actually started with: the full prompt judges {{char}} by it.
                     builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
@@ -437,6 +439,7 @@ final class ChatController: ObservableObject {
                 let preset = settings.preset(chat.presetID ?? card.presetID, model: remote?.currentModel ?? "")
                 var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset, chatNote: chat.authorsNote,
                                             kind: engine.templateKind(override: settings.generation.templateOverride))
+                builder.nsfw = settings.nsfw
                 if preset.systemPrompt == StylePreset.chaiFullPrompt {
                     builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
                 }

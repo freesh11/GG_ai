@@ -318,6 +318,15 @@ struct AppSettings: Codable {
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
     static let currentPresetsVersion = 12
+    /// Set once in Settings › NSFW (can't be changed after), so under-18s can't turn NSFW on.
+    var birthDate: Date? = nil
+    var matureContent = false
+    var isAdult: Bool {
+        guard let b = birthDate, let years = Calendar.current.dateComponents([.year], from: b, to: Date()).year else { return false }
+        return years >= 18
+    }
+    /// NSFW only counts for a confirmed adult birthday.
+    var nsfw: Bool { matureContent && isAdult }
 
     init() {}
 
@@ -327,6 +336,8 @@ struct AppSettings: Codable {
         generation = try c.decodeIfPresent(GenerationSettings.self, forKey: .generation) ?? GenerationSettings()
         computer = (try? c.decodeIfPresent(ComputerLink.self, forKey: .computer)) ?? ComputerLink()
         presets = try c.decodeIfPresent([StylePreset].self, forKey: .presets) ?? [.chai, .janitor]
+        birthDate = try c.decodeIfPresent(Date.self, forKey: .birthDate)
+        matureContent = try c.decodeIfPresent(Bool.self, forKey: .matureContent) ?? false
         if presets.isEmpty { presets = [.chai, .janitor] }
         defaultPresetID = try c.decodeIfPresent(UUID.self, forKey: .defaultPresetID) ?? StylePreset.chaiID
         selectedModelFile = try c.decodeIfPresent(String.self, forKey: .selectedModelFile)

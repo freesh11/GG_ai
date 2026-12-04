@@ -10,6 +10,8 @@ struct PromptBuilder {
     /// Repeats the character's core identity right before every reply, so long chats don't drift.
     var anchorCharacter: Bool = true
     /// Long-term memory, all just before the latest user message: summary → recalled messages → facts.
+    /// NSFW switch (Settings › NSFW, adults only).
+    var nsfw = false
     var summary = ""
     /// {{char}}'s opening message, shown as a voice sample (full Chai prompt only).
     var opening = ""
@@ -43,6 +45,7 @@ struct PromptBuilder {
                 : sys + "\n\n" + cardSys
         }
         parts.append(sys)
+        parts.append(nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff)
 
         var charBlock = "[\(card.name)]\n"
         if !card.description.isEmpty { charBlock += card.description + "\n" }
@@ -82,6 +85,11 @@ struct PromptBuilder {
             }
         }.map(\.content)
     }
+
+    static let nsfwOn = """
+    [NSFW: on] {{user}} is a verified adult and has turned on NSFW. Romance and sex are allowed whenever the story goes there. Write them explicitly and expressively: use frank, explicit words for bodies and sex acts instead of euphemisms or fading to black, in {{char}}'s own voice, with real feeling and reactions, and keep the same reply format. Follow the pace the story and {{user}} set; {{char}} can be eager, shy or teasing as fits them. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.
+    """
+    static let nsfwOff = "[NSFW: off] Flirting and romance are fine, but keep it non-explicit: if things turn sexual, fade to black or pull back before anything graphic."
 
     /// Short reminder of who the character is, taken from their card (personality, or the start of the description).
     var characterAnchor: String {
