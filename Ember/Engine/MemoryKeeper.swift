@@ -46,6 +46,14 @@ final class MemoryKeeper {
         var mem = memory(for: chat)
         mem.firstMessageID = chat.messages.first?.id
 
+        // 0. Computer mode: the PC's notes model writes down where everyone is now, before you reply.
+        if store.settings.computer.enabled, let last = chat.messages.last, last.role == .character,
+           let scene = await updateScene(chat, previous: mem.scene, card: card, store: store), !cancel.isCancelled {
+            mem.scene = scene
+            mem.sceneAfter = last.id
+            save(mem, card.id)
+        }
+
         // 1. Meaning vectors for messages that don't have a current one, newest first, a few dozen per pass
         //    (older chats fill in over the next replies).
         let missing = Array(chat.messages.reversed().filter { !$0.text.isEmpty && mem.vector(for: $0) == nil }.prefix(48))
@@ -71,6 +79,21 @@ final class MemoryKeeper {
         mem.summarizedCount += update.2
         save(mem, card.id)
         if running[card.id] === cancel { running[card.id] = nil }
+    }
+
+    private func updateScene(_ chat: Chat, previous: String?, card: CharacterCard, store: DataStore) async -> String? {
+        let user = store.settings.persona.name, char = card.name
+        let recent = chat.messages.suffix(6).map {
+            "\($0.role == .user ? user : char): \($0.text.count > 1200 ? String($0.text.suffix(1200)) : $0.text)"
+        }.joined(separator: "\n\n")
+        let system = """
+        You track the physical scene in an ongoing roleplay between \(char) and \(user). Answer with one JSON object and nothing else: {"scene": "..."}
+        The scene is 1 to 3 short present-tense sentences about right now: where they are; each person's position and posture and what they're on (bed, couch, floor, chair...); how they're positioned relative to each other and any physical contact (whose hands are where); clothing that has changed; anything in their hands. Keep details from the previous scene unless the messages changed them. Only physical facts the messages establish, no feelings or story.
+        """
+        let input = "Previous scene: \(previous ?? "(none yet)")\n\nLatest messages:\n\(recent)"
+        let prompt = [PromptMessage(role: "system", content: system), PromptMessage(role: "user", content: input)]
+        guard let text = try? await ComputerControl.memoryChat(prompt, link: store.settings.computer, light: true) else { return nil }
+        return Memory.parseScene(text)
     }
 
     private func summarize(_ chat: Chat, mem: ChatMemory, card: CharacterCard, store: DataStore, models: ModelManager,

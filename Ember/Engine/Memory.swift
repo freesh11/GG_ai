@@ -28,6 +28,10 @@ struct ChatMemory: Codable {
     var firstMessageID: UUID?
     /// Message ID → vector of the text it had when embedded.
     var vectors: [String: StoredVector] = [:]
+    /// Where everyone is right now (place, positions, what they're on, contact, clothing), as of `sceneAfter`.
+    /// Optional so memory saved by older versions still loads.
+    var scene: String?
+    var sceneAfter: UUID?
 
     struct StoredVector: Codable {
         var hash: UInt64
@@ -106,6 +110,15 @@ enum Memory {
         }
         let facts = MemoryFacts(user: list("user"), relationship: list("relationship"), plot: list("plot"))
         return (String(summary.prefix(2000)), facts)
+    }
+
+    /// The scene tracker's {"scene": "..."} answer.
+    static func parseScene(_ text: String) -> String? {
+        guard let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close,
+              let obj = try? JSONSerialization.jsonObject(with: Data(text[open...close].utf8)) as? [String: Any],
+              let scene = (obj["scene"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !scene.isEmpty
+        else { return nil }
+        return String(scene.prefix(500))
     }
 
     /// Most tokens the whole prompt may use: about 6,000 of recent chat on top of the fixed parts

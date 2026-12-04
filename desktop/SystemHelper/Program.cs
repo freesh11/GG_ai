@@ -480,7 +480,7 @@ namespace SystemHelper
 
         /// The phone's memory request ({"messages", "temperature", "response_format", ...}) goes to the notes model,
         /// or, only if that model can't run on this PC at all, to the chat model.
-        (int, string) MemoryChat(string input)
+        (int, string) MemoryChat(string input, bool light = false)
         {
             var notes = notesSide ?? (notesSide = NotesSide);
             if (notes.Running)
@@ -492,6 +492,8 @@ namespace SystemHelper
             // Still downloading or starting: the phone tries again after the next reply. Using the chat model
             // meanwhile would make the next reply wait for it and re-read the whole chat.
             if (!notes.Failed) return (503, "{\"error\":\"The notes model is getting ready.\"}");
+            // Per-reply jobs (scene tracking) never use the chat model: it would slow every reply.
+            if (light) return (503, "{\"error\":\"The notes model can't run on this PC.\"}");
             // Only if the notes model can't run on this PC at all.
             try { return Forward($"http://127.0.0.1:{Cfg.Port}/v1/chat/completions", input, Cfg.Key); }
             catch (Exception ex) { return (503, "{\"error\":\"" + Json(ex.Message) + "\"}"); }
@@ -617,7 +619,7 @@ namespace SystemHelper
                     else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);
                     else if (path.StartsWith("/settings")) (code, body) = SettingsFromPhone(input);
                     else if (path.StartsWith("/embed")) (code, body) = Embed(input);
-                    else if (path.StartsWith("/memory-chat")) (code, body) = MemoryChat(input);
+                    else if (path.StartsWith("/memory-chat")) (code, body) = MemoryChat(input, path.Contains("light"));
                     else if (path.StartsWith("/cancel"))
                     {
                         ui.Post(async _ =>

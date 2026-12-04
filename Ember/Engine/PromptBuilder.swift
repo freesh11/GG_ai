@@ -13,6 +13,8 @@ struct PromptBuilder {
     /// NSFW switch (Settings › NSFW, adults only).
     var nsfw = false
     var summary = ""
+    /// Where everyone is right now (scene tracker).
+    var scene = ""
     /// {{char}}'s opening message, shown as a voice sample (full Chai prompt only).
     var opening = ""
     var memories: [String] = []
@@ -46,6 +48,7 @@ struct PromptBuilder {
         }
         parts.append(sys)
         parts.append(nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff)
+        parts.append(PromptBuilder.physical)
 
         var charBlock = "[\(card.name)]\n"
         if !card.description.isEmpty { charBlock += card.description + "\n" }
@@ -89,6 +92,7 @@ struct PromptBuilder {
     static let nsfwOn = """
     [NSFW: on] {{user}} is a verified adult and has turned on NSFW. Romance and sex are allowed whenever the story goes there. Write them explicitly and expressively: use frank, explicit words for bodies and sex acts instead of euphemisms or fading to black, in {{char}}'s own voice, with real feeling and reactions, and keep the same reply format. Follow the pace the story and {{user}} set; {{char}} can be eager, shy or teasing as fits them. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.
     """
+    static let physical = "[Bodies and space] Keep track of where everyone is: the place, each person's position (standing, sitting, lying, on what), how close they are, what their hands are doing and what they're wearing. Every touch and movement must be physically possible from there: to reach, hold or kiss someone {{char}} has to be close enough and facing the right way, busy hands aren't free, bodies bend the way real bodies do, and changes of position (sitting up, turning over, moving onto the bed) are shown, not skipped. Never forget the setting or what anyone is sitting or lying on."
     static let nsfwOff = "[NSFW: off] Flirting and romance are fine, but keep it non-explicit: if things turn sexual, fade to black or pull back before anything graphic."
 
     /// Short reminder of who the character is, taken from their card (personality, or the start of the description).
@@ -157,6 +161,7 @@ struct PromptBuilder {
             memoryParts.append("Older messages that may relate (already happened; use only if they matter to what {{user}} just said, never bring them up out of nowhere):\n" + memories.map { "- " + $0 }.joined(separator: "\n"))
         }
         memoryParts.append(facts)
+        if !scene.isEmpty { memoryParts.append("Right now (keep every movement and touch consistent with this): " + scene) }
         let factText = macros(memoryParts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines))
         if !factText.isEmpty {
             if let idx = out.lastIndex(where: { $0.role == "user" }), idx > 0 {

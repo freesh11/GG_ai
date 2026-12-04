@@ -53,10 +53,11 @@ enum ComputerControl {
 
     /// A memory summary/facts pass on the PC's small notes model (Qwen 3.5 4B), which falls back to the chat model
     /// there. Answers the model's JSON text.
-    static func memoryChat(_ messages: [PromptMessage], link: ComputerLink) async throws -> String {
-        let data = try await call("memory-chat", link: link, body: [
+    /// `light`: a small per-reply job (the scene tracker) that must never borrow the chat model.
+    static func memoryChat(_ messages: [PromptMessage], link: ComputerLink, light: Bool = false) async throws -> String {
+        let data = try await call(light ? "memory-chat?light=1" : "memory-chat", link: link, body: [
             "messages": messages.map { ["role": $0.role, "content": $0.content] },
-            "temperature": 0.1, "max_tokens": 600,
+            "temperature": 0.1, "max_tokens": light ? 200 : 600,
             "response_format": ["type": "json_object"],
             "chat_template_kwargs": ["enable_thinking": false],
         ], slow: true)
