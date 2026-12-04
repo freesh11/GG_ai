@@ -9,7 +9,7 @@ struct PromptBuilder {
     let kind: TemplateKind
     /// Repeats the character's core identity right before every reply, so long chats don't drift.
     var anchorCharacter: Bool = true
-    /// Long-term memory, in the prompt as: system → summary → recalled messages → recent chat → facts at depth 2.
+    /// Long-term memory, all just before the latest user message: summary → recalled messages → facts.
     var summary = ""
     var memories: [String] = []
     var facts = ""
@@ -60,10 +60,6 @@ struct PromptBuilder {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !ex.isEmpty {
             parts.append("[Example dialogue — shows {{char}}'s style only, not part of the story]\n" + ex)
-        }
-        if !summary.isEmpty { parts.append("[Story so far]\n" + summary) }
-        if !memories.isEmpty {
-            parts.append("[Remembered from earlier in this chat]\n" + memories.map { "- " + $0 }.joined(separator: "\n"))
         }
         return macros(parts.joined(separator: "\n\n"))
     }
@@ -139,9 +135,15 @@ struct PromptBuilder {
         if out.count > 1, out[1].role == "assistant", kind == .mistral || kind == .gemma {
             out.insert(PromptMessage(role: "user", content: "(The chat begins.)"), at: 1)
         }
-        // Sticky facts go right before the latest user message ("depth 2"), where they're fresh but don't
-        // break the reply's flow; the reply-style note still comes last.
-        let factText = macros(facts.trimmingCharacters(in: .whitespacesAndNewlines))
+        // Memory (summary, recalled messages, facts) goes right before the latest user message, not in the system
+        // prompt: it changes often, and anything that changes near the top makes the engine re-read the whole chat.
+        var memoryParts: [String] = []
+        if !summary.isEmpty { memoryParts.append("Story so far: " + summary) }
+        if !memories.isEmpty {
+            memoryParts.append("Remembered from earlier in this chat:\n" + memories.map { "- " + $0 }.joined(separator: "\n"))
+        }
+        memoryParts.append(facts)
+        let factText = macros(memoryParts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines))
         if !factText.isEmpty {
             if let idx = out.lastIndex(where: { $0.role == "user" }), idx > 0 {
                 if kind == .chatml || kind == .llama3 {

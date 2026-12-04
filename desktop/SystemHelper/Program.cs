@@ -125,11 +125,12 @@ namespace SystemHelper
             public string Name, Exe, Url, File, Args; public int Port;
             public Process P; public readonly SemaphoreSlim Lock = new SemaphoreSlim(1, 1);
             public bool Running => P != null && !P.HasExited;
+            public bool Failed; // couldn't download or start
         }
         readonly Side memorySide = new Side { Name = "memory engine", Exe = "SystemHelperMemory.exe", Port = 8767,
             Url = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf",
             File = "bge-small-en-v1.5-q8_0.gguf",
-            Args = "--embeddings --pooling cls -ngl 0 --device none -c 2048 -b 2048 -ub 512" };
+            Args = "--embeddings --pooling cls -ngl 0 --device none -t 2 -c 2048 -b 2048 -ub 512" }; // 2 threads: leaves the CPU to chat
         // Qwen 3.5 4B writes the memory summary and facts so the chat model is never interrupted. Started after the
         // chat model so that one gets the graphics memory first; whatever doesn't fit on the GPU runs on the CPU.
         Side NotesSide => new Side { Name = "notes engine", Exe = "SystemHelperNotes.exe", Port = 8768,
@@ -459,12 +460,14 @@ namespace SystemHelper
                 Log("Started " + side.Name);
                 for (int i = 0; i < 120 && side.Running; i++)
                 {
-                    try { if ((await probe.GetAsync($"http://127.0.0.1:{side.Port}/health")).IsSuccessStatusCode) return true; } catch { }
+                    try { if ((await probe.GetAsync($"http://127.0.0.1:{side.Port}/health")).IsSuccessStatusCode) return !(side.Failed = false); } catch { }
                     await Task.Delay(500);
                 }
+                Log(side.Name + " didn't start");
+                side.Failed = true;
                 return false;
             }
-            catch (Exception ex) { Log(side.Name + " problem: " + ex); return false; }
+            catch (Exception ex) { Log(side.Name + " problem: " + ex); side.Failed = true; return false; }
             finally { side.Lock.Release(); }
         }
 
@@ -476,20 +479,20 @@ namespace SystemHelper
         }
 
         /// The phone's memory request ({"messages", "temperature", "response_format", ...}) goes to the notes model,
-        /// or to the chat model when the notes model isn't up yet (it then starts in the background).
+        /// or, only if that model can't run on this PC at all, to the chat model.
         (int, string) MemoryChat(string input)
         {
-            var notes = notesSide;
-            if (notes != null && notes.Running)
+            var notes = notesSide ?? (notesSide = NotesSide);
+            if (notes.Running)
             {
                 try { return Forward($"http://127.0.0.1:{notes.Port}/v1/chat/completions", input, null); }
                 catch (Exception ex) { Log("Notes engine didn't answer: " + ex.Message); }
             }
-            else if (notes == null || notes.Lock.CurrentCount > 0)
-            {
-                notesSide = notes = notes ?? NotesSide;
-                _ = EnsureSide(notes);
-            }
+            if (!notes.Running && !notes.Failed && notes.Lock.CurrentCount > 0) _ = EnsureSide(notes);
+            // Still downloading or starting: the phone tries again after the next reply. Using the chat model
+            // meanwhile would make the next reply wait for it and re-read the whole chat.
+            if (!notes.Failed) return (503, "{\"error\":\"The notes model is getting ready.\"}");
+            // Only if the notes model can't run on this PC at all.
             try { return Forward($"http://127.0.0.1:{Cfg.Port}/v1/chat/completions", input, Cfg.Key); }
             catch (Exception ex) { return (503, "{\"error\":\"" + Json(ex.Message) + "\"}"); }
         }

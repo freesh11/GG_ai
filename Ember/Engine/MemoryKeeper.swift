@@ -112,10 +112,11 @@ final class MemoryKeeper {
         \(transcript)
         """
         let prompt = [PromptMessage(role: "system", content: system), PromptMessage(role: "user", content: input)]
-        // Computer mode: the PC's notes model (or its chat model). An older System Helper falls through to below.
-        if settings.computer.enabled,
-           let text = try? await ComputerControl.memoryChat(prompt, link: settings.computer) {
-            guard !cancel.isCancelled, let update = Memory.parseUpdate(text) else { return nil }
+        // Computer mode: only the PC's notes model. Never the chat model from here: it has one slot, so a memory
+        // pass there makes your next reply wait and re-read the whole chat. Not ready yet → tried after the next reply.
+        if settings.computer.enabled {
+            guard let text = try? await ComputerControl.memoryChat(prompt, link: settings.computer),
+                  !cancel.isCancelled, let update = Memory.parseUpdate(text) else { return nil }
             return (update.summary, update.facts, chunk.count)
         }
         guard !cancel.isCancelled,
