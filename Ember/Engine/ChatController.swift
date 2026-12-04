@@ -313,6 +313,7 @@ final class ChatController: ObservableObject {
                 } else {
                     reply = builder.clean(result.text, trim: trim)
                 }
+                if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
                 // Keep whatever was written before the interruption, then continue it later.
                 if interrupted {
                     resumeMode = reply.isEmpty ? mode : .continueLast

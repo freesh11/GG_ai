@@ -46,6 +46,38 @@ enum TextUtil {
         return hold > 0 ? String(text.dropLast(hold)) : text
     }
 
+    /// Chai style: a reply never ends on a question to the user. Drops the final sentence if it's a question,
+    /// keeping the quote and action marks balanced; leaves the reply alone if little would be left.
+    static func dropClosingQuestion(_ text: String) -> String {
+        let closers: Set<Character> = ["\"", "”", "*", ")", " ", "\n"]
+        var core = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var tail = ""
+        while let last = core.last, closers.contains(last) { tail = String(last) + tail; core.removeLast() }
+        while let last = core.last, "!?".contains(last), core.hasSuffix("?") || core.dropLast().hasSuffix("?") {
+            if last == "?" { break }
+            core.removeLast() // "?!" → "?"
+        }
+        guard core.hasSuffix("?") else { return text }
+        let body = core.dropLast()
+        let bounds: Set<Character> = [".", "!", "?", "…", "*", "\"", "“", "”", "\n"]
+        guard let b = body.lastIndex(where: { bounds.contains($0) }) else { return text }
+        let mark = body[b]
+        var kept: String
+        if mark == "“" || (mark == "\"" && body[..<b].filter { $0 == "\"" }.count % 2 == 0) {
+            // The whole quote is the question: drop it with its quote marks.
+            kept = String(body[..<b]).trimmingCharacters(in: .whitespaces)
+        } else if mark == "*" && body[..<b].filter { $0 == "*" }.count % 2 == 0 {
+            return text // a question inside an action beat; leave it
+        } else {
+            let keepsMark = mark != "\n"
+            kept = String(body[...b]).trimmingCharacters(in: .whitespaces)
+            if !keepsMark { kept = kept.trimmingCharacters(in: .whitespacesAndNewlines) }
+            kept += tail.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        kept = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        return kept.count >= text.count * 2 / 5 && kept.contains(where: \.isLetter) ? kept : text
+    }
+
     /// Cuts a reply that ran out of tokens back to its last complete sentence.
     static func trimIncomplete(_ text: String) -> String {
         let enders: Set<Character> = [".", "!", "?", "*", "\"", "”", "…", "~", ")"]
