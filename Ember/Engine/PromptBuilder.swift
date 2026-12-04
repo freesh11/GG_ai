@@ -11,6 +11,8 @@ struct PromptBuilder {
     var anchorCharacter: Bool = true
     /// Long-term memory, all just before the latest user message: summary → recalled messages → facts.
     var summary = ""
+    /// {{char}}'s opening message, shown as a voice sample (full Chai prompt only).
+    var opening = ""
     var memories: [String] = []
     var facts = ""
 
@@ -47,6 +49,10 @@ struct PromptBuilder {
         if !card.personality.isEmpty { charBlock += "\nPersonality: " + card.personality + "\n" }
         if !card.scenario.isEmpty { charBlock += "\nScenario: " + card.scenario + "\n" }
         parts.append(charBlock)
+        let open = opening.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !open.isEmpty {
+            parts.append("[{{char}}'s opening message — their voice and where the story started]\n" + open)
+        }
 
         if !persona.description.isEmpty {
             parts.append("[\(persona.name)]\n" + persona.description)

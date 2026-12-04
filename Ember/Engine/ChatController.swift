@@ -207,11 +207,15 @@ final class ChatController: ObservableObject {
                 let engine = try await activeEngine()
                 var chat = store.chat(for: card)
                 let settings = store.settings
-                let preset = settings.preset(chat.presetID ?? card.presetID)
+                let preset = settings.preset(chat.presetID ?? card.presetID, model: (engine as? RemoteEngine)?.currentModel ?? "")
                 let kind = engine.templateKind(override: settings.generation.templateOverride)
                 var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset,
                                             chatNote: chat.authorsNote, kind: kind,
                                             anchorCharacter: settings.generation.characterAnchor)
+                if preset.systemPrompt == StylePreset.chaiFullPrompt {
+                    // The greeting this chat actually started with: the full prompt judges {{char}} by it.
+                    builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
+                }
 
                 // Work out which messages go in, and where the reply lands.
                 var history = chat.messages

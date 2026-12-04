@@ -35,6 +35,9 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
     private var checkedAt: Date?
     private var speed = 0.0
 
+    /// The computer's model, e.g. "Qwen3.6-35B-A3B-Q4_K_M".
+    var currentModel: String { locked { modelName } }
+
     /// Tokens a second of the last reply written on the computer.
     var lastSpeed: Double { locked { speed } }
 
