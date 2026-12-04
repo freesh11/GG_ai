@@ -51,7 +51,7 @@ struct PromptBuilder {
         parts.append(charBlock)
         let open = opening.trimmingCharacters(in: .whitespacesAndNewlines)
         if !open.isEmpty {
-            parts.append("[{{char}}'s opening message — their voice and where the story started]\n" + open)
+            parts.append("[{{char}}'s opening message — a sample of their voice. What happens in it is in the past now; don't bring it back up unless {{user}} does]\n" + open)
         }
 
         if !persona.description.isEmpty {
@@ -146,7 +146,7 @@ struct PromptBuilder {
         var memoryParts: [String] = []
         if !summary.isEmpty { memoryParts.append("Story so far: " + summary) }
         if !memories.isEmpty {
-            memoryParts.append("Remembered from earlier in this chat:\n" + memories.map { "- " + $0 }.joined(separator: "\n"))
+            memoryParts.append("Older messages that may relate (already happened; use only if they matter to what {{user}} just said, never bring them up out of nowhere):\n" + memories.map { "- " + $0 }.joined(separator: "\n"))
         }
         memoryParts.append(facts)
         let factText = macros(memoryParts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines))

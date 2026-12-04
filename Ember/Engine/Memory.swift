@@ -14,7 +14,7 @@ struct MemoryFacts: Codable, Equatable {
         if !user.isEmpty { lines.append("About {{user}}: " + user.joined(separator: "; ")) }
         if !relationship.isEmpty { lines.append("{{char}} and {{user}}: " + relationship.joined(separator: "; ")) }
         if !plot.isEmpty { lines.append("Story threads to keep: " + plot.joined(separator: "; ")) }
-        return lines.isEmpty ? "" : "Keep in mind (stay consistent with these):\n" + lines.joined(separator: "\n")
+        return lines.isEmpty ? "" : "Background (stay consistent with it, but only bring it up when it fits what's happening now):\n" + lines.joined(separator: "\n")
     }
 }
 
@@ -67,10 +67,13 @@ enum Memory {
 
     /// The `k` older messages closest in meaning to the query, oldest first. Brute force: a few thousand
     /// 384-number vectors take well under a millisecond, the same work sqlite-vec would do.
-    static func recall(query: [Float], from older: [ChatMessage], memory: ChatMemory, k: Int = 4) -> [ChatMessage] {
+    /// Only messages that really match (bge-small scores unrelated chat lines ~0.4–0.55), so nothing random comes back.
+    static func recall(query: [Float], from older: [ChatMessage], memory: ChatMemory, k: Int = 4,
+                       minScore: Float = 0.62) -> [ChatMessage] {
         let scored = older.compactMap { m -> (ChatMessage, Float)? in
             guard let v = memory.vector(for: m), !m.text.isEmpty else { return nil }
-            return (m, dot(query, v))
+            let score = dot(query, v)
+            return score >= minScore ? (m, score) : nil
         }
         let top = scored.sorted { $0.1 > $1.1 }.prefix(k).map { $0.0.id }
         return older.filter { top.contains($0.id) }
