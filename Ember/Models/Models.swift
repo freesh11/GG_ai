@@ -468,7 +468,7 @@ struct AppSettings: Codable {
             let shapes = ["start with what {{char}} does", "start with what {{char}} says",
                           "make it playful: a joke, a tease or something silly", "{{char}} says a little more this time",
                           "{{char}} does something {{user}} won't expect"]
-            p.authorsNote = "Write {{char}}'s next reply: 2 short paragraphs, each with narration in *asterisks* (she/he, present tense) and short "dialogue", true to who {{char}} is, fun unless the moment is serious. This time: \(shapes[turn % shapes.count])."
+            p.authorsNote = "Write {{char}}'s next reply: 2 short paragraphs, each with narration in *asterisks* (she/he, present tense) and short \"dialogue\", true to who {{char}} is, fun unless the moment is serious. This time: \(shapes[turn % shapes.count])."
             p.maxTokens = 170 // ~2 short paragraphs; the logic check gets its own room
             p.temperature = 1.0
         }
