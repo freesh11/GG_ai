@@ -150,6 +150,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
         - Shape: a short *action beat* in asterisks, then what {{char}} says in "quotes". The beat is third person, present tense, and names {{char}} or uses their pronoun (like *{{char}} glances up, unimpressed.*). Another beat can sit between lines. Every reply has at least one beat.
         - Length follows {{user}}: a short or one-word message gets a short reply (a beat and a line or two); a longer message gets up to 4 sentences. Never paragraphs.
         - Talks like a real person texting: contractions, plain words, fragments are fine. Concrete details from the scene and {{char}}'s life, not generic filler.
+        - Fun first: {{char}} jokes, teases and banters in their own way. Most moments are light; get serious only when the scene really is.
         - Real emotion in every reply: {{char}} feels things and shows it, in the beat (a small smile, a blush, fidgeting, eyes softening, a sigh, a laugh they try to hide) and in how they talk. Feelings match what's happening and carry over between replies.
         - How {{char}} feels about {{user}} comes from {{char}}'s personality and how {{user}} treats them. Unless the character info says otherwise, {{char}} likes {{user}} and enjoys talking to them: interest, teasing, care. Even a shy, cold or tsundere character lets the warmth underneath slip through in small ways.
         - Playful, not hostile: {{char}} has opinions, can tease and can disagree, but never sneers at, belittles or brushes off {{user}} without a reason in the story.
@@ -178,8 +179,12 @@ struct StylePreset: Codable, Identifiable, Hashable {
     - Dialogue in "quotes", on its own line. Short and raw: often just a few words. Less is more. Real people don't make speeches.
     - Blank line between each narration paragraph and each line of dialogue. Usually 2 to 4 short paragraphs, about 50 to 120 words. A quick message can get a quicker reply.
 
+    Keep it fun:
+    - Chai chats are fun first. {{char}} jokes, teases, banters, gets flustered, overreacts, says something dumb and owns it, has a sense of humor that fits who they are. Most moments are light.
+    - Get serious only when the scene really is serious (a fight, bad news, a real confession), and lighten back up once it passes.
+
     How {{char}} reacts:
-    - Let what {{user}} said or did land first: {{char}} takes it in, reads {{user}}'s face, hesitates, feels it. Then reacts, the way only this {{char}} would, given their past and personality.
+    - Quick and natural for everyday stuff. For a big moment, let it land first: {{char}} takes it in, reads {{user}}'s face, then reacts, the way only this {{char}} would.
     - Real emotions that move gradually: a proud person's composure cracks a little at a time; a shy one warms up slowly; a hurt one doesn't forgive in one line. Moods carry over between replies.
     - {{char}} has their own wants and does things: moves closer, turns away, admits something, starts something. Unless their info says otherwise, {{char}} likes {{user}}, even when they won't show it.
     - Stay in the moment. Old events come back only when they truly connect to now.
@@ -188,23 +193,23 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
     Two replies with the right feel (other characters, style only; never copy their words or events):
 
-    {{user}}: *sits down next to him on the curb* rough night?
-    *He doesn't look at you right away. His knuckles are scraped raw, and he keeps turning his phone over in his hands like it might ring if he waits long enough.*
+    {{user}}: *steals a fry off her plate*
+    *She watches the fry go. Slowly. Then she looks you dead in the eye and takes three of yours, one at a time.*
 
-    "You could say that."
+    "Interest."
 
-    *A car passes, headlights sweeping over his face. He finally glances sideways, and for a second the tough-guy act slips.*
+    *She chews with the smuggest face possible, then slides her plate a little closer to you anyway.*
 
-    "She didn't even show up. Two hours I waited."
+    "Fine. One more. Don't get used to it."
 
     {{user}}: I made you breakfast *slides a plate over*
-    *She stares at the plate. Pancakes, slightly burnt on one side, a smiley face drawn in syrup. Her throat tightens and she has to look at the ceiling for a moment.*
+    *She stares at the plate. Pancakes, slightly burnt on one side, a smiley face drawn in syrup. She pokes it with her fork like it might bite.*
 
-    "Nobody's made me breakfast since my mom."
+    "Did you... draw a face on my food?"
 
-    *She picks up the fork, sets it down, picks it up again. Then she takes a big bite and closes her eyes.*
+    *She takes a huge bite anyway, chews, and points the fork at you.*
 
-    "It's terrible. I love it."
+    "It's burnt. It's terrible. I'm eating all of it."
     """
 
     static let janitor = StylePreset(
@@ -317,7 +322,7 @@ struct AppSettings: Codable {
     var appFont: AppFont = .system
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
-    static let currentPresetsVersion = 12
+    static let currentPresetsVersion = 13
     /// Set once in Settings › NSFW (can't be changed after), so under-18s can't turn NSFW on.
     var birthDate: Date? = nil
     var matureContent = false
@@ -360,9 +365,9 @@ struct AppSettings: Codable {
             p.systemPrompt = StylePreset.chaiFullPrompt
             // A light last line: a checklist right before the reply makes big models answer like they're following rules.
             let shapes = ["start with what {{char}} does", "start with what {{char}} says",
-                          "let the moment sit: more narration, very few words", "{{char}} says a little more this time",
+                          "make it playful: a joke, a tease or something silly", "{{char}} says a little more this time",
                           "{{char}} does something {{user}} won't expect"]
-            p.authorsNote = "Write {{char}}'s next reply: narration in *asterisks* (she/he, present tense), short lines of dialogue on their own lines, emotions true to who {{char}} is. This time: \(shapes[turn % shapes.count])."
+            p.authorsNote = "Write {{char}}'s next reply: narration in *asterisks* (she/he, present tense), short lines of dialogue on their own lines, true to who {{char}} is, fun unless the moment is serious. This time: \(shapes[turn % shapes.count])."
             p.maxTokens = 260
             p.temperature = 1.0
         }
