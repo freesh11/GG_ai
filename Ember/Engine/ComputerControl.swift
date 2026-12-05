@@ -57,7 +57,7 @@ enum ComputerControl {
     static func memoryChat(_ messages: [PromptMessage], link: ComputerLink, light: Bool = false) async throws -> String {
         let data = try await call(light ? "memory-chat?light=1" : "memory-chat", link: link, body: [
             "messages": messages.map { ["role": $0.role, "content": $0.content] },
-            "temperature": 0.1, "max_tokens": light ? 200 : 600,
+            "temperature": 0.1, "max_tokens": light ? 320 : 600,
             "response_format": ["type": "json_object"],
             "chat_template_kwargs": ["enable_thinking": false],
         ], slow: true)

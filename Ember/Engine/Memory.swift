@@ -32,6 +32,9 @@ struct ChatMemory: Codable {
     /// Optional so memory saved by older versions still loads.
     var scene: String?
     var sceneAfter: UUID?
+    /// {{char}}'s current mood and where they stand with {{user}}, in words (tracked with the scene).
+    var mood: String?
+    var bond: String?
 
     struct StoredVector: Codable {
         var hash: UInt64
@@ -112,13 +115,17 @@ enum Memory {
         return (String(summary.prefix(2000)), facts)
     }
 
-    /// The scene tracker's {"scene": "..."} answer.
-    static func parseScene(_ text: String) -> String? {
+    /// The tracker's {"scene", "mood", "relationship"} answer (mood/relationship optional).
+    static func parseTracker(_ text: String) -> (scene: String, mood: String?, bond: String?)? {
         guard let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close,
-              let obj = try? JSONSerialization.jsonObject(with: Data(text[open...close].utf8)) as? [String: Any],
-              let scene = (obj["scene"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !scene.isEmpty
+              let obj = try? JSONSerialization.jsonObject(with: Data(text[open...close].utf8)) as? [String: Any]
         else { return nil }
-        return String(scene.prefix(500))
+        func field(_ k: String) -> String? {
+            guard let v = (obj[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+            return String(v.prefix(500))
+        }
+        guard let scene = field("scene") else { return nil }
+        return (scene, field("mood"), field("relationship"))
     }
 
     /// Most tokens the whole prompt may use: about 6,000 of recent chat on top of the fixed parts

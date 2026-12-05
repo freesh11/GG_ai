@@ -48,8 +48,10 @@ final class MemoryKeeper {
 
         // 0. Computer mode: the PC's notes model writes down where everyone is now, before you reply.
         if store.settings.computer.enabled, let last = chat.messages.last, last.role == .character,
-           let scene = await updateScene(chat, previous: mem.scene, card: card, store: store), !cancel.isCancelled {
-            mem.scene = scene
+           let t = await updateScene(chat, mem: mem, card: card, store: store), !cancel.isCancelled {
+            mem.scene = t.scene
+            mem.mood = t.mood ?? mem.mood
+            mem.bond = t.bond ?? mem.bond
             mem.sceneAfter = last.id
             save(mem, card.id)
         }
@@ -81,19 +83,35 @@ final class MemoryKeeper {
         if running[card.id] === cancel { running[card.id] = nil }
     }
 
-    private func updateScene(_ chat: Chat, previous: String?, card: CharacterCard, store: DataStore) async -> String? {
+    private func updateScene(_ chat: Chat, mem: ChatMemory, card: CharacterCard,
+                             store: DataStore) async -> (scene: String, mood: String?, bond: String?)? {
         let user = store.settings.persona.name, char = card.name
         let recent = chat.messages.suffix(6).map {
             "\($0.role == .user ? user : char): \($0.text.count > 1200 ? String($0.text.suffix(1200)) : $0.text)"
         }.joined(separator: "\n\n")
         let system = """
-        You track the physical scene in an ongoing roleplay between \(char) and \(user). Answer with one JSON object and nothing else: {"scene": "..."}
-        The scene is 1 to 3 short present-tense sentences about right now: where they are; each person's position and posture and what they're on (bed, couch, floor, chair...); how they're positioned relative to each other and any physical contact (whose hands are where); clothing that has changed; anything in their hands. Keep details from the previous scene unless the messages changed them. Only physical facts the messages establish, no feelings or story.
+        You track an ongoing roleplay between \(char) and \(user). Answer with one JSON object and nothing else:
+        {"scene": "...", "mood": "...", "relationship": "..."}
+        - scene: 1 to 3 short present-tense sentences about right now: where they are and what it's like there (time of day, weather or light, other people around, if known); each person's position and posture and what they're on (bed, couch, floor, chair...); how they're positioned relative to each other and any physical contact (whose hands are where); clothing that has changed; anything in their hands. Only physical facts the messages establish.
+        - mood: how \(char) feels right now, in words, including mixed feelings and how strong each is, and which way it's heading (e.g. "mostly annoyed, a little hurt underneath, starting to soften"). No numbers or percentages.
+        - relationship: how \(char) feels about \(user) overall: trust, affection, attraction and tension in a few words each, and which way it's moving (e.g. "trusts them more than she admits; clearly fond; attracted but hiding it; tension low"). Changes slowly. No numbers.
+        Keep anything from the previous state the latest messages didn't change.
         """
-        let input = "Previous scene: \(previous ?? "(none yet)")\n\nLatest messages:\n\(recent)"
+        let about = String((card.personality.isEmpty ? card.description : card.personality).prefix(600))
+        let input = """
+        About \(char): \(about)
+
+        Previous state:
+        scene: \(mem.scene ?? "(none yet)")
+        mood: \(mem.mood ?? "(none yet)")
+        relationship: \(mem.bond ?? "(none yet)")
+
+        Latest messages:
+        \(recent)
+        """
         let prompt = [PromptMessage(role: "system", content: system), PromptMessage(role: "user", content: input)]
         guard let text = try? await ComputerControl.memoryChat(prompt, link: store.settings.computer, light: true) else { return nil }
-        return Memory.parseScene(text)
+        return Memory.parseTracker(text)
     }
 
     private func summarize(_ chat: Chat, mem: ChatMemory, card: CharacterCard, store: DataStore, models: ModelManager,

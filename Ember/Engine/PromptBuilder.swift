@@ -13,8 +13,10 @@ struct PromptBuilder {
     /// NSFW switch (Settings › NSFW, adults only).
     var nsfw = false
     var summary = ""
-    /// Where everyone is right now (scene tracker).
+    /// Where everyone is right now, {{char}}'s mood and where they stand with {{user}} (tracker, Computer mode).
     var scene = ""
+    var mood = ""
+    var bond = ""
     /// {{char}}'s opening message, shown as a voice sample (full Chai prompt only).
     var opening = ""
     var memories: [String] = []
@@ -133,12 +135,41 @@ struct PromptBuilder {
         return used ? "No \"hehe\" or \"heh\" in this reply (used recently)." : ""
     }
 
+    /// Time engine: the real time, and how long {{user}} was gone if it's been a while.
+    static func timeNote(_ history: [ChatMessage], now: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE h:mm a"
+        let hour = Calendar.current.component(.hour, from: now)
+        let part = hour < 5 ? "late night" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : hour < 21 ? "evening" : "night"
+        var note = "Real time: \(f.string(from: now)), \(part)."
+        if history.count >= 2 {
+            let gap = now.timeIntervalSince(history[history.count - 2].date)
+            if gap >= 2 * 3600 { note += " {{user}} was away for \(away(gap)) before this message." }
+        }
+        return note
+    }
+
+    static func away(_ seconds: TimeInterval) -> String {
+        let hours = Int(seconds / 3600), days = hours / 24
+        if hours < 24 { return "about \(hours) hours" }
+        if days < 14 { return days == 1 ? "a day" : "\(days) days" }
+        return "\(days / 7) weeks"
+    }
+
+    /// Initiative engine: {{user}}'s last two messages were short, so {{char}} carries the scene.
+    static func initiativeNudge(_ history: [ChatMessage]) -> String {
+        let last = history.filter { $0.role == .user }.suffix(2)
+        let short = last.count == 2 && last.allSatisfy { $0.text.split(whereSeparator: \.isWhitespace).count <= 6 }
+        return short ? "{{user}} is keeping it short, so {{char}} carries the scene this time with something new: an idea, a move, a confession, something happening around them." : ""
+    }
+
     func noteText(history: [ChatMessage]) -> String {
         // The style's tone note goes last: small models follow the final line most, so the tone doesn't drift in long chats.
         let lore = activeLore(history: history, constant: false)
         let pieces = [lore.isEmpty ? "" : "World info: " + lore.joined(separator: " "),
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
-                      sceneFocus(history: history), PromptBuilder.giggleRest(history), preset.authorsNote]
+                      sceneFocus(history: history), PromptBuilder.giggleRest(history),
+                      PromptBuilder.timeNote(history), PromptBuilder.initiativeNudge(history), preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return macros(pieces.joined(separator: "\n"))
@@ -169,6 +200,12 @@ struct PromptBuilder {
             memoryParts.append("Older messages that may relate (already happened; use only if they matter to what {{user}} just said, never bring them up out of nowhere):\n" + memories.map { "- " + $0 }.joined(separator: "\n"))
         }
         memoryParts.append(facts)
+        if !mood.isEmpty || !bond.isEmpty {
+            var state = "{{char}}'s inner state (private: let it shape the reply, never say it as labels, scores or numbers):"
+            if !mood.isEmpty { state += "\nFeels right now: " + mood }
+            if !bond.isEmpty { state += "\nWith {{user}}: " + bond }
+            memoryParts.append(state)
+        }
         if !scene.isEmpty { memoryParts.append("Right now (keep every movement and touch consistent with this): " + scene) }
         let factText = macros(memoryParts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines))
         if !factText.isEmpty {

@@ -253,6 +253,8 @@ final class ChatController: ObservableObject {
                     // Only a scene worked out after a message still in the chat (not one from a reply being redone).
                     if let after = m.sceneAfter, let scene = m.scene, history.contains(where: { $0.id == after }) {
                         builder.scene = scene
+                        builder.mood = m.mood ?? ""
+                        builder.bond = m.bond ?? ""
                     }
                     // Room for ~6,000 tokens of recent chat on top of the fixed parts (plus ~700 for recalled messages).
                     let fixed = await engine.countTokens(messages: builder.messages(history: []), addAssistant: true,
