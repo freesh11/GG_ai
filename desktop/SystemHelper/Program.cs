@@ -178,11 +178,6 @@ namespace SystemHelper
         CancellationTokenSource work;
         int restarts;
         bool quitting;
-        // Qwen Chat (the PC chat app) borrows the PC's memory while it's open. It renews this every 30 s,
-        // so if it crashes the phone's model comes back on its own.
-        volatile bool paused;
-        DateTime pauseLease;
-        System.Threading.Timer pauseWatch;
 
         public Helper(bool background, EventWaitHandle show)
         {
@@ -262,7 +257,6 @@ namespace SystemHelper
         /// (Re)starts the engine with the chosen model, downloading what's missing first.
         public async Task StartAsync()
         {
-            if (paused) { SetStatus("Paused while Qwen Chat is open."); return; }
             work?.Cancel();
             var cts = work = new CancellationTokenSource();
             lastError = "";
@@ -382,10 +376,15 @@ namespace SystemHelper
             if (!string.IsNullOrEmpty(template)) args += " --chat-template " + template;
             // Flash attention always; 8-bit KV cache (half the memory) when compact is on.
             args += " -fa on" + (Cfg.Compact ? " -ctk q8_0 -ctv q8_0" : "");
+            args += " -b 2048 -ub 1024"; // reads prompts in bigger chunks: faster "Reading chat…"
             // Mixture-of-experts models (names like 35B-A3B): attention + KV cache on the GPU, the experts in RAM.
             // Threads are left to llama.cpp, which already uses one per physical core.
             // shortcut: MoE is spotted by the "-A3B" style name, add a flag to the model list if one doesn't follow it.
-            if (Cfg.Gpu && Regex.IsMatch(Path.GetFileName(model), @"\d+B-A\d+(\.\d+)?B", RegexOptions.IgnoreCase)) args += " --cpu-moe";
+            // Qwen 3.6 35B has 40 layers: the experts of 38 stay in RAM, the last 2 (~0.8-1 GB) go on the GPU, and the
+            // rest of the graphics memory stays free for the notes model. If it doesn't fit, --fit moves more to RAM.
+            // shortcut: 38 is tuned for Qwen 3.6 35B; a MoE model with more layers gets more on the GPU (fit still guards it).
+            if (Cfg.Gpu && Regex.IsMatch(Path.GetFileName(model), @"\d+B-A\d+(\.\d+)?B", RegexOptions.IgnoreCase))
+                args += " --n-cpu-moe 38";
             if (!Cfg.Gpu) args += " -ngl 0";
             var p = new Process
             {
@@ -435,13 +434,6 @@ namespace SystemHelper
             SetStatus("The engine stopped. Restarting…");
             await Task.Delay(5000);
             if (server == null && !quitting) await StartAsync();
-        }
-
-        void Resume()
-        {
-            if (!paused) return;
-            paused = false;
-            ui.Post(async _ => { if (server == null && !quitting && Cfg.Model != "") await StartAsync(); }, null);
         }
 
         void StopServer()
@@ -615,25 +607,7 @@ namespace SystemHelper
                     string body;
                     bool authed = auth == "Bearer " + Cfg.Key;
 
-                    bool local = client.Client.RemoteEndPoint is IPEndPoint ep && IPAddress.IsLoopback(ep.Address);
-                    if (local && path.StartsWith("/pause"))
-                    {
-                        pauseLease = DateTime.Now.AddSeconds(90);
-                        if (!paused)
-                        {
-                            paused = true;
-                            pauseWatch = pauseWatch ?? new System.Threading.Timer(_ => { if (paused && DateTime.Now > pauseLease) Resume(); }, null, 30_000, 30_000);
-                            ui.Post(_ =>
-                            {
-                                StopServer();
-                                if (notesSide != null) { KillSide(notesSide); notesSide = null; }
-                                SetStatus("Paused while Qwen Chat is open.");
-                            }, null);
-                        }
-                        body = "{}";
-                    }
-                    else if (local && path.StartsWith("/resume")) { Resume(); body = "{}"; }
-                    else if (path.StartsWith("/hello"))
+                    if (path.StartsWith("/hello"))
                         body = $"{{\"app\":\"SystemHelper\",\"port\":{Cfg.Port},\"model\":\"{Json(modelTitle)}\",\"ready\":{B(ready)}}}";
                     else if (path.StartsWith("/pair") && PairingOpen)
                     {
@@ -647,11 +621,6 @@ namespace SystemHelper
                     }
                     else if (!authed) { code = 401; body = "{\"error\":\"Wrong key.\"}"; }
                     else if (path.StartsWith("/state")) body = StateJson();
-                    else if (paused && (path.StartsWith("/use") || path.StartsWith("/settings")))
-                    {
-                        code = 409;
-                        body = "{\"error\":\"Your PC is running Qwen Chat right now. Close it to use your phone's model.\"}";
-                    }
                     else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);
                     else if (path.StartsWith("/settings")) (code, body) = SettingsFromPhone(input);
                     else if (path.StartsWith("/embed")) (code, body) = Embed(input);
