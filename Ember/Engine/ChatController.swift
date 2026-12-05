@@ -11,6 +11,8 @@ final class ChatController: ObservableObject {
     @Published var status: String? = nil
     @Published var errorMessage: String? = nil
     @Published var lastSpeed: Double? = nil
+    /// The "--enginechk" report, shown as a sheet.
+    @Published var engineReport: String? = nil
     /// True while the model is writing a suggested message for you (not a reply).
     @Published var isSuggesting = false
 
@@ -93,6 +95,14 @@ final class ChatController: ObservableObject {
         guard !isGenerating, let card = store.character(characterID) else { return }
         var chat = store.chat(for: card)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if EngineCheck.isCommand(trimmed) {
+            status = "Checking engines…"
+            Task {
+                engineReport = await EngineCheck.run(card: card, chat: chat, store: store, models: models)
+                status = nil
+            }
+            return
+        }
         if !trimmed.isEmpty {
             chat.messages.append(ChatMessage(role: .user, text: trimmed))
             store.updateChat(chat)

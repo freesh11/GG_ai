@@ -135,6 +135,10 @@ struct ChatView: View {
                 store.updateChat(c)
             }
         }
+        .sheet(isPresented: Binding(get: { controller.engineReport != nil },
+                                    set: { if !$0 { controller.engineReport = nil } })) {
+            EngineReportSheet(report: controller.engineReport ?? "")
+        }
         .sheet(isPresented: $showEditor) {
             CharacterEditorView(card: card).environmentObject(store)
         }
@@ -433,5 +437,32 @@ struct AuthorsNoteSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(note); dismiss() } }
             }
         }
+    }
+}
+
+/// The "--enginechk" tree.
+private struct EngineReportSheet: View {
+    let report: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView([.vertical, .horizontal]) {
+                Text(report)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle("Engine check")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { UIPasteboard.general.string = report } label: { Image(systemName: "doc.on.doc") }
+                }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
