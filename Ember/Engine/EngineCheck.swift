@@ -100,6 +100,7 @@ enum EngineCheck {
         if !full { time.state = prompt.contains("Real time:") ? .ok : .fail; time.detail = "real time in each reply's notes" }
         nodes.append(time)
 
+        nodes.append(section("Language engine", "LANGUAGE ENGINE", "typos read as the closest word, words fit the room"))
         nodes.append(section("World engine", "WORLD ENGINE"))
         var initiative = section("Initiative engine", "INITIATIVE ENGINE")
         let nudge = !PromptBuilder.initiativeNudge(history).isEmpty
