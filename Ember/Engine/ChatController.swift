@@ -239,6 +239,9 @@ final class ChatController: ObservableObject {
                     targetID = last.id
                     prefill = builder.macros(last.text)
                 }
+                // Logic engine (full Chai prompt): the reply opens with a private check the app hides.
+                let logic = preset.systemPrompt == StylePreset.chaiFullPrompt && mode != .continueLast
+                if logic { prefill = "<logic>\n" }
                 streamingTargetID = targetID
                 streamingText = mode == .continueLast ? prefill : ""
 
@@ -286,6 +289,7 @@ final class ChatController: ObservableObject {
                 params.dryMultiplier = settings.generation.dryMultiplier
                 params.dryBase = settings.generation.dryBase
                 params.dryAllowedLength = settings.generation.dryAllowedLength
+                if logic { params.maxTokens += 200 }
                 params.stopStrings = (settings.generation.stopStrings.map(builder.macros) + builder.autoStops)
                     .filter { !$0.isEmpty }
 
@@ -299,6 +303,12 @@ final class ChatController: ObservableObject {
                 ) { [weak self] text in
                     Task { @MainActor in
                         guard let self else { return }
+                        if logic {
+                            guard let shown = TextUtil.afterLogic(text) else { self.status = "Thinking…"; return }
+                            if self.status != nil { self.status = nil }
+                            if stream { self.streamingText = shown }
+                            return
+                        }
                         if self.status != nil { self.status = nil }
                         if stream { self.streamingText = text }
                     }
@@ -325,7 +335,7 @@ final class ChatController: ObservableObject {
                     reply = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trim { reply = TextUtil.trimIncomplete(reply) }
                 } else {
-                    reply = builder.clean(result.text, trim: trim)
+                    reply = builder.clean(logic ? TextUtil.stripLogic(result.text) : result.text, trim: trim)
                 }
                 if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
                 // Keep whatever was written before the interruption, then continue it later.

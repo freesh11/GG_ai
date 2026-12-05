@@ -46,6 +46,21 @@ enum TextUtil {
         return hold > 0 ? String(text.dropLast(hold)) : text
     }
 
+    /// Logic engine: the reply after the model's private <logic> check, or nil while it's still checking.
+    static func afterLogic(_ text: String) -> String? {
+        guard let close = text.range(of: "</logic>") else { return nil }
+        return String(text[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The finished reply without its <logic> check. If the check was never closed, drop it up to the first line
+    /// that starts like a reply (an *action* or "speech").
+    static func stripLogic(_ text: String) -> String {
+        if let after = afterLogic(text) { return after }
+        let lines = text.replacingOccurrences(of: "<logic>", with: "").components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { $0.hasPrefix("*") || $0.hasPrefix("\"") }) else { return "" }
+        return lines[start...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Chai style: a reply never ends on a question to the user. Drops the final sentence if it's a question,
     /// keeping the quote and action marks balanced; leaves the reply alone if little would be left.
     static func dropClosingQuestion(_ text: String) -> String {
