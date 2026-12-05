@@ -348,6 +348,11 @@ final class ChatController: ObservableObject {
                     reply = builder.clean(logic ? TextUtil.stripLogic(result.text) : result.text, trim: trim)
                 }
                 if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
+                // Qwen 35B Chai replies are 2 paragraphs at most, even if the model writes more.
+                if logic && !interrupted {
+                    reply = reply.components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                        .prefix(2).joined(separator: "\n\n")
+                }
                 // Keep whatever was written before the interruption, then continue it later.
                 if interrupted {
                     resumeMode = reply.isEmpty ? mode : .continueLast
