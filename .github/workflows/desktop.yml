@@ -22,6 +22,9 @@ jobs:
       - name: Build
         run: dotnet build desktop/SystemHelper/SystemHelper.csproj -c Release -o out
 
+      - name: Build Qwen Chat
+        run: dotnet build desktop/QwenChat/QwenChat.csproj -c Release -o qwenchat
+
       # Ship a known-good engine with the app, so it never depends on llama.cpp's newest release having its files.
       - name: Bundle the engine
         shell: bash
@@ -34,7 +37,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SystemHelper
-          path: out/SystemHelper.exe
+          path: |
+            out/SystemHelper.exe
+            qwenchat/QwenChat.exe
 
       # Its own release, because the phone build replaces "latest" every time.
       - name: Publish "desktop" release
@@ -43,6 +48,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete desktop --yes --cleanup-tag || true
-          gh release create desktop out/SystemHelper.exe out/engine.zip --latest=false \
+          gh release create desktop out/SystemHelper.exe qwenchat/QwenChat.exe out/engine.zip --latest=false \
             --title "System Helper (Windows)" \
-            --notes "Build ${{ github.run_number }}, from ${GITHUB_SHA::7}. Download SystemHelper.exe and run it once; it then starts by itself when you sign in. If Windows says it protected your PC, choose More info › Run anyway."
+            --notes "Build ${{ github.run_number }}, from ${GITHUB_SHA::7}. Download SystemHelper.exe and run it once; it then starts by itself when you sign in. QwenChat.exe is a separate chat app for Qwen 3.6 35B on this PC. If Windows says it protected your PC, choose More info › Run anyway."

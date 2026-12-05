@@ -178,6 +178,11 @@ namespace SystemHelper
         CancellationTokenSource work;
         int restarts;
         bool quitting;
+        // Qwen Chat (the PC chat app) borrows the PC's memory while it's open. It renews this every 30 s,
+        // so if it crashes the phone's model comes back on its own.
+        volatile bool paused;
+        DateTime pauseLease;
+        System.Threading.Timer pauseWatch;
 
         public Helper(bool background, EventWaitHandle show)
         {
@@ -257,6 +262,7 @@ namespace SystemHelper
         /// (Re)starts the engine with the chosen model, downloading what's missing first.
         public async Task StartAsync()
         {
+            if (paused) { SetStatus("Paused while Qwen Chat is open."); return; }
             work?.Cancel();
             var cts = work = new CancellationTokenSource();
             lastError = "";
@@ -431,6 +437,13 @@ namespace SystemHelper
             if (server == null && !quitting) await StartAsync();
         }
 
+        void Resume()
+        {
+            if (!paused) return;
+            paused = false;
+            ui.Post(async _ => { if (server == null && !quitting && Cfg.Model != "") await StartAsync(); }, null);
+        }
+
         void StopServer()
         {
             var p = server;
@@ -602,7 +615,25 @@ namespace SystemHelper
                     string body;
                     bool authed = auth == "Bearer " + Cfg.Key;
 
-                    if (path.StartsWith("/hello"))
+                    bool local = client.Client.RemoteEndPoint is IPEndPoint ep && IPAddress.IsLoopback(ep.Address);
+                    if (local && path.StartsWith("/pause"))
+                    {
+                        pauseLease = DateTime.Now.AddSeconds(90);
+                        if (!paused)
+                        {
+                            paused = true;
+                            pauseWatch = pauseWatch ?? new System.Threading.Timer(_ => { if (paused && DateTime.Now > pauseLease) Resume(); }, null, 30_000, 30_000);
+                            ui.Post(_ =>
+                            {
+                                StopServer();
+                                if (notesSide != null) { KillSide(notesSide); notesSide = null; }
+                                SetStatus("Paused while Qwen Chat is open.");
+                            }, null);
+                        }
+                        body = "{}";
+                    }
+                    else if (local && path.StartsWith("/resume")) { Resume(); body = "{}"; }
+                    else if (path.StartsWith("/hello"))
                         body = $"{{\"app\":\"SystemHelper\",\"port\":{Cfg.Port},\"model\":\"{Json(modelTitle)}\",\"ready\":{B(ready)}}}";
                     else if (path.StartsWith("/pair") && PairingOpen)
                     {
@@ -616,6 +647,11 @@ namespace SystemHelper
                     }
                     else if (!authed) { code = 401; body = "{\"error\":\"Wrong key.\"}"; }
                     else if (path.StartsWith("/state")) body = StateJson();
+                    else if (paused && (path.StartsWith("/use") || path.StartsWith("/settings")))
+                    {
+                        code = 409;
+                        body = "{\"error\":\"Your PC is running Qwen Chat right now. Close it to use your phone's model.\"}";
+                    }
                     else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);
                     else if (path.StartsWith("/settings")) (code, body) = SettingsFromPhone(input);
                     else if (path.StartsWith("/embed")) (code, body) = Embed(input);
