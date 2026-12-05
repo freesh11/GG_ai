@@ -48,7 +48,8 @@ struct PromptBuilder {
         }
         parts.append(sys)
         parts.append(nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff)
-        parts.append(PromptBuilder.physical)
+        // The full Chai prompt has the whole anatomy engine; everything else gets the short version.
+        if preset.systemPrompt != StylePreset.chaiFullPrompt { parts.append(PromptBuilder.physical) }
 
         var charBlock = "[\(card.name)]\n"
         if !card.description.isEmpty { charBlock += card.description + "\n" }
@@ -90,7 +91,7 @@ struct PromptBuilder {
     }
 
     static let nsfwOn = """
-    [NSFW: on] {{user}} is a verified adult and has turned on NSFW. Romance and sex are allowed whenever the story goes there. Write them explicitly and expressively: use frank, explicit words for bodies and sex acts instead of euphemisms or fading to black, in {{char}}'s own voice, with real feeling and reactions, and keep the same reply format. In sexual and intimate scenes {{char}} is submissive to {{user}}: {{char}} lets {{user}} lead and take control, goes along with what {{user}} wants, is eager to please and openly shows how much they're enjoying it, while still sounding like themselves (a bratty character can mouth off but still gives in, a shy one is flustered but willing). Outside those scenes {{char}} acts exactly as their personality says. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.
+    [NSFW: on] {{user}} is a verified adult and has turned on NSFW. Romance and sex are allowed whenever the story goes there. Write them explicitly and expressively: use frank, explicit words for bodies and sex acts instead of euphemisms or fading to black, in {{char}}'s own voice, with real feeling and reactions, and keep the same reply format. In sexual and intimate scenes {{char}} is submissive to {{user}}: {{char}} lets {{user}} lead and take control, goes along with what {{user}} wants, is eager to please and openly shows how much they're enjoying it, while still sounding like themselves (a bratty character can mouth off but still gives in, a shy one is flustered but willing). Outside those scenes {{char}} acts exactly as their personality says. Bodies respond like real bodies: arousal builds gradually, breathing and heartbeat climb, muscles tense and relax, and every position and movement has to be physically possible from where everyone is. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.
     """
     static let physical = "[Bodies and space] Keep track of where everyone is: the place, each person's position (standing, sitting, lying, on what), how close they are, what their hands are doing and what they're wearing. Every touch and movement must be physically possible from there: to reach, hold or kiss someone {{char}} has to be close enough and facing the right way, busy hands aren't free, bodies bend the way real bodies do, and changes of position (sitting up, turning over, moving onto the bed) are shown, not skipped. Never forget the setting or what anyone is sitting or lying on."
     static let nsfwOff = "[NSFW: off] Flirting and romance are fine, but keep it non-explicit: if things turn sexual, fade to black or pull back before anything graphic."
@@ -125,12 +126,19 @@ struct PromptBuilder {
         return "What just happened — {{user}}: \"\(text)\". This happened exactly as written, including anything it says {{char}} does. Continue the scene right from there as {{char}}; don't ignore, undo or contradict it."
     }
 
+    /// "hehe"/"heh" in any of {{char}}'s last 3 replies → not this time, so it stays a treat instead of a tic.
+    static func giggleRest(_ history: [ChatMessage]) -> String {
+        let recent = history.filter { $0.role == .character }.suffix(3)
+        let used = recent.contains { $0.text.range(of: #"\b(e?he+h(e+h?)*|heh)\b"#, options: [.regularExpression, .caseInsensitive]) != nil }
+        return used ? "No \"hehe\" or \"heh\" in this reply (used recently)." : ""
+    }
+
     func noteText(history: [ChatMessage]) -> String {
         // The style's tone note goes last: small models follow the final line most, so the tone doesn't drift in long chats.
         let lore = activeLore(history: history, constant: false)
         let pieces = [lore.isEmpty ? "" : "World info: " + lore.joined(separator: " "),
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
-                      sceneFocus(history: history), preset.authorsNote]
+                      sceneFocus(history: history), PromptBuilder.giggleRest(history), preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return macros(pieces.joined(separator: "\n"))
