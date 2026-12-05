@@ -299,11 +299,23 @@ final class ChatController: ObservableObject {
                 params.dryMultiplier = settings.generation.dryMultiplier
                 params.dryBase = settings.generation.dryBase
                 params.dryAllowedLength = settings.generation.dryAllowedLength
-                if logic { params.maxTokens += 200 }
                 params.stopStrings = (settings.generation.stopStrings.map(builder.macros) + builder.autoStops)
                     .filter { !$0.isEmpty }
 
                 let stream = settings.generation.streamText
+                if logic {
+                    // Step 1: only the private check, stopped exactly at </logic>, so it can never end up in the chat.
+                    var check = params
+                    check.maxTokens = 200
+                    check.stopStrings.append("</logic>")
+                    status = "Thinking…"
+                    let notes = try await engine.generate(
+                        messages: builder.messages(history: sent),
+                        templateOverride: settings.generation.templateOverride,
+                        prefill: prefill, params: check, cancel: cancel) { _ in }
+                    // Step 2 (below) writes the reply right after it. The PC still holds all of this, so it starts at once.
+                    prefill += notes.text.replacingOccurrences(of: "</logic>", with: "") + "</logic>\n\n"
+                }
                 let result = try await engine.generate(
                     messages: builder.messages(history: sent),
                     templateOverride: settings.generation.templateOverride,
@@ -313,12 +325,6 @@ final class ChatController: ObservableObject {
                 ) { [weak self] text in
                     Task { @MainActor in
                         guard let self else { return }
-                        if logic {
-                            guard let shown = TextUtil.afterLogic(text) else { self.status = "Thinking…"; return }
-                            if self.status != nil { self.status = nil }
-                            if stream { self.streamingText = shown }
-                            return
-                        }
                         if self.status != nil { self.status = nil }
                         if stream { self.streamingText = text }
                     }
