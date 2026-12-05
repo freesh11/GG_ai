@@ -12,6 +12,9 @@ struct CharacterBrowserView: View {
     static let sites: [(name: String, url: String)] = [
         ("Chub", "https://chub.ai/characters"),
         ("Character Tavern", "https://character-tavern.com/search/cards"),
+        ("Janitor AI", "https://janitorai.com"),
+        // Janitor AI only lets some bots be downloaded; JannyAI mirrors public Janitor bots with a download button.
+        ("JannyAI (Janitor cards)", "https://jannyai.com"),
     ]
 
     var body: some View {
