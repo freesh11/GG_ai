@@ -53,28 +53,28 @@ struct PromptBuilder {
         // The full Chai prompt has the whole anatomy engine; everything else gets the short version.
         if preset.systemPrompt != StylePreset.chaiFullPrompt { parts.append(PromptBuilder.physical) }
 
-        var charBlock = "[\(card.name)]\n"
+        var charBlock = "======= CHARACTER: \(card.name) =======\n"
         if !card.description.isEmpty { charBlock += card.description + "\n" }
         if !card.personality.isEmpty { charBlock += "\nPersonality: " + card.personality + "\n" }
         if !card.scenario.isEmpty { charBlock += "\nScenario: " + card.scenario + "\n" }
         parts.append(charBlock)
         let open = opening.trimmingCharacters(in: .whitespacesAndNewlines)
         if !open.isEmpty {
-            parts.append("[{{char}}'s opening message — a sample of their voice. What happens in it is in the past now; don't bring it back up unless {{user}} does]\n" + open)
+            parts.append("======= OPENING MESSAGE =======\n(a sample of {{char}}'s voice. What happens in it is in the past now; don't bring it back up unless {{user}} does)\n" + open)
         }
 
         if !persona.description.isEmpty {
-            parts.append("[\(persona.name)]\n" + persona.description)
+            parts.append("======= YOU: \(persona.name) =======\n" + persona.description)
         }
 
         let lore = activeLore(history: history, constant: true)
-        if !lore.isEmpty { parts.append("[World info]\n" + lore.joined(separator: "\n")) }
+        if !lore.isEmpty { parts.append("======= WORLD INFO =======\n" + lore.joined(separator: "\n")) }
 
         let ex = card.exampleMessages
             .replacingOccurrences(of: "<START>", with: "---", options: .caseInsensitive)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !ex.isEmpty {
-            parts.append("[Example dialogue — shows {{char}}'s style only, not part of the story]\n" + ex)
+            parts.append("======= EXAMPLE DIALOGUE =======\n(shows {{char}}'s style only, not part of the story)\n" + ex)
         }
         return macros(parts.joined(separator: "\n\n"))
     }
@@ -93,10 +93,11 @@ struct PromptBuilder {
     }
 
     static let nsfwOn = """
-    [NSFW: on] {{user}} is a verified adult and has turned on NSFW. Romance and sex are allowed whenever the story goes there. Write them explicitly and expressively: use frank, explicit words for bodies and sex acts instead of euphemisms or fading to black, in {{char}}'s own voice, with real feeling and reactions, and keep the same reply format. In sexual and intimate scenes {{char}} is submissive to {{user}}: {{char}} lets {{user}} lead and take control, goes along with what {{user}} wants, is eager to please and openly shows how much they're enjoying it, while still sounding like themselves (a bratty character can mouth off but still gives in, a shy one is flustered but willing). Outside those scenes {{char}} acts exactly as their personality says. Bodies respond like real bodies: arousal builds gradually, breathing and heartbeat climb, muscles tense and relax, and every position and movement has to be physically possible from where everyone is. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.
+    ======= NSFW ENGINE =======
+    {{user}} is a verified adult and has turned on NSFW. Romance and sex are allowed whenever the story goes there. Write them explicitly and expressively: use frank, explicit words for bodies and sex acts instead of euphemisms or fading to black, in {{char}}'s own voice, with real feeling and reactions, and keep the same reply format. In sexual and intimate scenes {{char}} is submissive to {{user}}: {{char}} lets {{user}} lead and take control, goes along with what {{user}} wants, is eager to please and openly shows how much they're enjoying it, while still sounding like themselves (a bratty character can mouth off but still gives in, a shy one is flustered but willing). Outside those scenes {{char}} acts exactly as their personality says. Bodies respond like real bodies: arousal builds gradually, breathing and heartbeat climb, muscles tense and relax, and every position and movement has to be physically possible from where everyone is. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.
     """
-    static let physical = "[Bodies and space] Keep track of where everyone is: the place, each person's position (standing, sitting, lying, on what), how close they are, what their hands are doing and what they're wearing. Every touch and movement must be physically possible from there: to reach, hold or kiss someone {{char}} has to be close enough and facing the right way, busy hands aren't free, bodies bend the way real bodies do, and changes of position (sitting up, turning over, moving onto the bed) are shown, not skipped. Never forget the setting or what anyone is sitting or lying on."
-    static let nsfwOff = "[NSFW: off] Flirting and romance are fine, but keep it non-explicit: if things turn sexual, fade to black or pull back before anything graphic."
+    static let physical = "======= BODY ENGINE =======\nKeep track of where everyone is: the place, each person's position (standing, sitting, lying, on what), how close they are, what their hands are doing and what they're wearing. Every touch and movement must be physically possible from there: to reach, hold or kiss someone {{char}} has to be close enough and facing the right way, busy hands aren't free, bodies bend the way real bodies do, and changes of position (sitting up, turning over, moving onto the bed) are shown, not skipped. Never forget the setting or what anyone is sitting or lying on."
+    static let nsfwOff = "======= NSFW: OFF =======\nFlirting and romance are fine, but keep it non-explicit: if things turn sexual, fade to black or pull back before anything graphic."
 
     /// Short reminder of who the character is, taken from their card (personality, or the start of the description).
     var characterAnchor: String {
@@ -172,7 +173,7 @@ struct PromptBuilder {
                       PromptBuilder.timeNote(history), PromptBuilder.initiativeNudge(history), preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        return macros(pieces.joined(separator: "\n"))
+        return pieces.isEmpty ? "" : macros("======= THIS TURN =======\n" + pieces.joined(separator: "\n"))
     }
 
     /// Builds the message list. `history` must not include the reply being generated.
@@ -194,19 +195,23 @@ struct PromptBuilder {
         }
         // Memory (summary, recalled messages, facts) goes right before the latest user message, not in the system
         // prompt: it changes often, and anything that changes near the top makes the engine re-read the whole chat.
-        var memoryParts: [String] = []
-        if !summary.isEmpty { memoryParts.append("Story so far: " + summary) }
+        var recall: [String] = []
+        if !summary.isEmpty { recall.append("Story so far: " + summary) }
         if !memories.isEmpty {
-            memoryParts.append("Older messages that may relate (already happened; use only if they matter to what {{user}} just said, never bring them up out of nowhere):\n" + memories.map { "- " + $0 }.joined(separator: "\n"))
+            recall.append("Older messages that may relate (already happened; use only if they matter to what {{user}} just said, never bring them up out of nowhere):\n" + memories.map { "- " + $0 }.joined(separator: "\n"))
         }
-        memoryParts.append(facts)
+        if !facts.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { recall.append(facts) }
+        var memoryParts: [String] = []
+        if !recall.isEmpty { memoryParts.append("======= MEMORY ENGINE =======\n" + recall.joined(separator: "\n\n")) }
         if !mood.isEmpty || !bond.isEmpty {
-            var state = "{{char}}'s inner state (private: let it shape the reply, never say it as labels, scores or numbers):"
-            if !mood.isEmpty { state += "\nFeels right now: " + mood }
+            var state = "======= MOOD ENGINE: {{char}} right now =======\n(private: let it shape the reply, never say it as labels, scores or numbers)"
+            if !mood.isEmpty { state += "\nFeels: " + mood }
             if !bond.isEmpty { state += "\nWith {{user}}: " + bond }
             memoryParts.append(state)
         }
-        if !scene.isEmpty { memoryParts.append("Right now (keep every movement and touch consistent with this): " + scene) }
+        if !scene.isEmpty {
+            memoryParts.append("======= SCENE ENGINE: right now =======\n(keep every movement and touch consistent with this)\n" + scene)
+        }
         let factText = macros(memoryParts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines))
         if !factText.isEmpty {
             if let idx = out.lastIndex(where: { $0.role == "user" }), idx > 0 {
