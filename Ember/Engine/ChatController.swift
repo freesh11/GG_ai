@@ -248,9 +248,7 @@ final class ChatController: ObservableObject {
                     targetID = last.id
                     prefill = builder.macros(last.text)
                 }
-                // Logic engine (full Chai prompt): the reply opens with a private check the app hides.
-                let logic = preset.systemPrompt == StylePreset.chaiFullPrompt && mode != .continueLast
-                if logic { prefill = "<logic>\n" }
+                let full = preset.systemPrompt == StylePreset.chaiFullPrompt && mode != .continueLast
                 streamingTargetID = targetID
                 streamingText = mode == .continueLast ? prefill : ""
 
@@ -302,19 +300,6 @@ final class ChatController: ObservableObject {
                     .filter { !$0.isEmpty }
 
                 let stream = settings.generation.streamText
-                if logic {
-                    // Step 1: only the private check, stopped exactly at </logic>, so it can never end up in the chat.
-                    var check = params
-                    check.maxTokens = 200
-                    check.stopStrings.append("</logic>")
-                    status = "Thinking…"
-                    let notes = try await engine.generate(
-                        messages: builder.messages(history: sent),
-                        templateOverride: settings.generation.templateOverride,
-                        prefill: prefill, params: check, cancel: cancel) { _ in }
-                    // Step 2 (below) writes the reply right after it. The PC still holds all of this, so it starts at once.
-                    prefill += notes.text.replacingOccurrences(of: "</logic>", with: "") + "</logic>\n\n"
-                }
                 let result = try await engine.generate(
                     messages: builder.messages(history: sent),
                     templateOverride: settings.generation.templateOverride,
@@ -350,11 +335,11 @@ final class ChatController: ObservableObject {
                     reply = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trim { reply = TextUtil.trimIncomplete(reply) }
                 } else {
-                    reply = builder.clean(logic ? TextUtil.stripLogic(result.text) : result.text, trim: trim)
+                    reply = builder.clean(result.text, trim: trim)
                 }
                 if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
                 // Qwen 35B Chai replies are 2 paragraphs at most, even if the model writes more.
-                if logic && !interrupted {
+                if full && !interrupted {
                     reply = reply.components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                         .prefix(2).joined(separator: "\n\n")
                 }

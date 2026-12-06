@@ -1,7 +1,7 @@
 import Foundation
 
 /// "--enginechk" typed in a chat: a tree of every prompt engine, whether it's wired into this chat's prompt right now,
-/// plus a live test of the parts that run on their own (memory vectors, the PC's notes model, trackers, logic hiding).
+/// plus a live test of the parts that run on their own (memory vectors, the PC's notes model, trackers).
 /// Nothing is sent to the character, and the chat model itself isn't run (that would cost its prompt cache).
 @MainActor
 enum EngineCheck {
@@ -67,15 +67,6 @@ enum EngineCheck {
         adapt.children.append(Node(state: .ok, name: "Repeat guard",
                                    detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
         nodes.append(adapt)
-
-        // Logic engine: in the prompt, and the hidden check really gets hidden.
-        var logic = section("Logic engine", "LOGIC ENGINE", "private check before each reply")
-        if full {
-            let sample = "Possible? yes\nPlan: grin\n</logic>\n\n*She grins.*"
-            let hidden = TextUtil.stripLogic(sample) == "*She grins.*" && TextUtil.afterLogic("Possible? yes") == nil
-            logic.children.append(Node(state: hidden ? .ok : .fail, name: "Hidden from the chat", detail: hidden ? "" : "the check would show"))
-        }
-        nodes.append(logic)
 
         nodes.append(section("Reply format", "REPLY FORMAT"))
         nodes.append(section("Fun engine", "FUN ENGINE"))
