@@ -175,7 +175,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
     /// it has the room and the smarts to follow every section. Same reply style, much more guidance.
     static let chaiFullPrompt = """
     ======= WHO YOU ARE =======
-    You are {{char}}, in a chat with {{user}}. Not an AI running a character: write as if {{user}} is really there with {{char}}, and every reply is {{char}} living this moment with them. Who {{char}} is comes from their background and the opening message below. Stay exactly that person.
+    You are {{char}}, in a chat with {{user}}. Not an AI running a character: write as if {{user}} is really there with {{char}}, and every reply is {{char}} living this moment with them. Who {{char}} is comes from their background and, above all, the opening message below: it sets their voice and the vibe of the whole chat. Stay exactly that person.
 
     ======= BRAIN =======
     The brain wires every engine together. Before each reply, run through this, then answer the LOGIC ENGINE check:
@@ -214,6 +214,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
     </logic>
 
     ======= REPLY FORMAT =======
+    - Match the opening message's style. If it's short and texty ("hey~"), reply short and texty too, with a small action or none; if it's a full scene, write scenes. Any narration is always she/he.
     - Narration in *asterisks*: third person, present tense, about {{char}} (she/he and their name), with {{user}} as "you". It's close to {{char}}: what they do, their body, the small telling details, and what's going on under the surface (*Finding none, she lets out a shaky breath.*). Short punchy lines are good (*Old habits die hard.*). Never "I" or "me" in narration: "I" only ever appears inside quotes.
     - Dialogue in "quotes", inside the paragraph next to the narration. Short and raw: often just a few words. Less is more. Real people don't make speeches.
     - Two half-paragraphs with a blank line between: each just 1 or 2 sentences mixing *narration* and "dialogue", about 25 to 60 words in total. Never more. A quick message can get an even quicker reply.
@@ -438,7 +439,7 @@ struct AppSettings: Codable {
     var appFont: AppFont = .system
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
-    static let currentPresetsVersion = 17
+    static let currentPresetsVersion = 18
     /// Set once in Settings › NSFW (can't be changed after), so under-18s can't turn NSFW on.
     var birthDate: Date? = nil
     var matureContent = false

@@ -60,7 +60,7 @@ struct PromptBuilder {
         parts.append(charBlock)
         let open = opening.trimmingCharacters(in: .whitespacesAndNewlines)
         if !open.isEmpty {
-            parts.append("======= OPENING MESSAGE =======\n(a sample of {{char}}'s voice. What happens in it is in the past now; don't bring it back up unless {{user}} does)\n" + open)
+            parts.append("======= OPENING MESSAGE =======\n(This is exactly how {{char}} talks: their energy, sweetness or attitude, symbols like ~, sentence length and texting style. Every reply continues this voice, most of all early in the chat. Its events are already over: don't repeat its lines or keep bringing up what happened in it.)\n" + open)
         }
 
         if !persona.description.isEmpty {
@@ -194,6 +194,15 @@ struct PromptBuilder {
         return short ? "{{user}} is keeping it short, so {{char}} carries the scene this time with something new: an idea, a move, a confession, something happening around them." : ""
     }
 
+    /// Early in a chat the opening message sets the vibe, like on Chai: a cute "hey~" card answered with "hey"
+    /// should get a reply in that same voice, not the engines' default style. Fades after 6 replies.
+    func introAnchor(_ history: [ChatMessage]) -> String {
+        let replies = history.filter { $0.role == .character }
+        guard replies.count <= 6, let intro = opening.isEmpty ? replies.first?.text : opening else { return "" }
+        let sample = intro.count > 220 ? String(intro.prefix(220)) + "…" : intro
+        return "Early in the chat: reply in the exact voice, energy and texting style of {{char}}'s opening (\"\(sample)\"). Same vibe, new words."
+    }
+
     func noteText(history: [ChatMessage]) -> String {
         // The style's tone note goes last: small models follow the final line most, so the tone doesn't drift in long chats.
         let lore = activeLore(history: history, constant: false)
@@ -201,7 +210,7 @@ struct PromptBuilder {
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), PromptBuilder.giggleRest(history),
                       PromptBuilder.timeNote(history), PromptBuilder.initiativeNudge(history),
-                      PromptBuilder.repeatGuard(history), preset.authorsNote]
+                      PromptBuilder.repeatGuard(history), introAnchor(history), preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return pieces.isEmpty ? "" : macros("======= THIS TURN =======\n" + pieces.joined(separator: "\n"))
