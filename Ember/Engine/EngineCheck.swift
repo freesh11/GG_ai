@@ -164,6 +164,7 @@ enum EngineCheck {
         }
         nodes.append(scene)
 
+        nodes.append(section("Cast", "CAST", "\(card.name): \(builder.charPronouns.isEmpty ? "pronouns unclear from card" : builder.charPronouns) · you: \"you\"", fullOnly: false))
         nodes.append(section("Character", "CHARACTER:", card.name, fullOnly: false))
         nodes.append(section("Opening message", "OPENING MESSAGE", "voice sample"))
         nodes.append(Node(state: wired("THIS TURN") ? .ok : .fail, name: "This-turn notes", detail: "style line, time, nudges"))

@@ -201,6 +201,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
     ======= LOGIC ENGINE =======
     Every reply starts with a private check inside <logic> and </logic>. {{user}} never sees it. Keep it to 3 to 6 short lines, plain notes, then close the tag and write the reply. Ask:
     - Possible? Where is everyone and what's in their hands: can {{char}} physically do this from there (reach, facing, position, clothes)?
+    - Who? {{char}} is the one I play, {{user}} is "you", anyone else is a side character: right names and pronouns for each, nobody blended?
     - Meant? What did {{user}} actually mean (typos read as the closest word), and do {{char}}'s words fit the room?
     - Right? Is it what THIS {{char}} would do and say, with their mood, their feelings toward {{user}}, the time and the place, and does it answer exactly what {{user}} just did?
     - Okay? Does it follow the RULES: nothing written for {{user}}, no stock lines, no closing question, NSFW rules, no hehe if it's resting?
@@ -439,7 +440,7 @@ struct AppSettings: Codable {
     var appFont: AppFont = .system
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
-    static let currentPresetsVersion = 18
+    static let currentPresetsVersion = 19
     /// Set once in Settings › NSFW (can't be changed after), so under-18s can't turn NSFW on.
     var birthDate: Date? = nil
     var matureContent = false

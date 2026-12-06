@@ -39,6 +39,34 @@ struct PromptBuilder {
          "<|start_header_id|>", "<|im_start|>"]
     }
 
+    /// {{char}}'s pronouns, read from how their card talks about them ("" if it's unclear).
+    var charPronouns: String {
+        let text = [card.description, card.personality, card.scenario, card.firstMessage].joined(separator: " ").lowercased()
+        var n: [Substring: Int] = [:]
+        for w in text.split(whereSeparator: { !$0.isLetter }) { n[w, default: 0] += 1 }
+        let she = ["she", "her", "hers", "herself"].reduce(0) { $0 + n[Substring($1), default: 0] }
+        let he = ["he", "him", "his", "himself"].reduce(0) { $0 + n[Substring($1), default: 0] }
+        if she >= 3 && she >= he * 2 { return "she/her" }
+        if he >= 3 && he >= she * 2 { return "he/him" }
+        return ""
+    }
+
+    /// Who's who, so the model never blends {{char}}, {{user}} and side characters or mixes up pronouns.
+    var castText: String {
+        let pron = charPronouns.isEmpty ? "the pronouns their card uses" : charPronouns
+        return """
+        ======= CAST =======
+        - {{char}} (\(pron)): the ONE character you play. Every action and line you write belongs to {{char}}, and in narration {{char}} is always "{{char}}" or "\(charPronouns.isEmpty ? "she/he" : String(charPronouns.split(separator: "/")[0]))". "I" only appears inside {{char}}'s quotes.
+        - {{user}}: the real person you're talking with. In narration {{user}} is always "you" (your hand, your wrist), never "I", never he/she. You never write what {{user}} does, says or feels.
+        - Anyone else in the scene is a side character with their own name and voice: keep them separate from {{char}}, never mix their actions or words, and never call {{char}} or {{user}} by their name or pronouns.
+        """
+    }
+
+    /// One line before every reply, because long chats make models lose track of who they are.
+    var castReminder: String {
+        "You are {{char}}\(charPronouns.isEmpty ? "" : " (" + charPronouns + ")"); {{user}} is \"you\" in narration. Keep everyone's names and pronouns straight."
+    }
+
     func systemText(history: [ChatMessage]) -> String {
         var parts: [String] = []
         var sys = preset.systemPrompt
@@ -49,6 +77,7 @@ struct PromptBuilder {
                 : sys + "\n\n" + cardSys
         }
         parts.append(sys)
+        parts.append(castText)
         parts.append(nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff)
         // The full Chai prompt has the whole anatomy engine; everything else gets the short version.
         if preset.systemPrompt != StylePreset.chaiFullPrompt { parts.append(PromptBuilder.physical) }
@@ -210,7 +239,7 @@ struct PromptBuilder {
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), PromptBuilder.giggleRest(history),
                       PromptBuilder.timeNote(history), PromptBuilder.initiativeNudge(history),
-                      PromptBuilder.repeatGuard(history), introAnchor(history), preset.authorsNote]
+                      PromptBuilder.repeatGuard(history), introAnchor(history), castReminder, preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return pieces.isEmpty ? "" : macros("======= THIS TURN =======\n" + pieces.joined(separator: "\n"))
