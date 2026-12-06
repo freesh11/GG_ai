@@ -55,53 +55,63 @@ enum EngineCheck {
         let history = chat.messages.last?.role == .user ? chat.messages
             : chat.messages + [ChatMessage(role: .user, text: "(your next message)")]
         let prompt = builder.messages(history: history).map(\.content).joined(separator: "\n")
-        func wired(_ header: String) -> Bool { prompt.contains("======= " + builder.macros(header)) }
-        func section(_ name: String, _ header: String, _ detail: String = "", fullOnly: Bool = true) -> Node {
-            if fullOnly && !full { return Node(state: .off, name: name, detail: "only with Qwen 35B on your PC (Chai style)") }
-            return Node(state: wired(header) ? .ok : .fail, name: name, detail: wired(header) ? detail : "missing from the prompt")
-        }
-
-        nodes.append(section("Brain", "BRAIN", "invisible director behind the character"))
-        var adapt = section("Adaptability engine", "ADAPTABILITY ENGINE", "no script, reads each moment fresh")
+        func has(_ marker: String) -> Bool { prompt.contains(builder.macros(marker)) }
+        func wired(_ header: String) -> Bool { has("======= " + header) }
         let guardNote = PromptBuilder.repeatGuard(history)
-        adapt.children.append(Node(state: .ok, name: "Repeat guard",
-                                   detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
-        nodes.append(adapt)
-
-        nodes.append(section("Reply format", "REPLY FORMAT"))
-        nodes.append(section("Fun engine", "FUN ENGINE"))
-
-        // Mood engine: the emotion guide, plus the tracked mood and relationship.
-        var mood = section("Mood engine", "MOOD ENGINE", "emotions, blends, text symbols")
-        if !onPC || !memoryOn {
-            mood.children.append(Node(state: .off, name: "Mood & relationship tracker",
-                                      detail: !memoryOn ? "turn on Long-term memory" : "needs Computer mode"))
-        } else if builder.mood.isEmpty && builder.bond.isEmpty {
-            mood.children.append(Node(state: .warn, name: "Mood & relationship tracker", detail: "nothing yet (updates after each reply)"))
-        } else {
-            mood.children.append(Node(state: wired("MOOD ENGINE: {{char}} right now") ? .ok : .fail, name: "Feels", detail: builder.mood))
-            mood.children.append(Node(state: .ok, name: "With \(settings.persona.name)", detail: builder.bond))
-        }
         let rest = PromptBuilder.giggleRest(history)
-        mood.children.append(Node(state: .ok, name: "hehe cooldown", detail: rest.isEmpty ? "ready" : "resting (used recently)"))
-        nodes.append(mood)
-
-        nodes.append(full ? section("Anatomy engine", "ANATOMY ENGINE")
-                          : section("Body engine", "BODY ENGINE", "short version for phone models", fullOnly: false))
-
-        var time = section("Time engine", "TIME ENGINE")
-        let timeLine = PromptBuilder.timeNote(history)
-        time.children.append(Node(state: prompt.contains("Real time:") ? .ok : .fail, name: "Clock",
-                                  detail: timeLine.replacingOccurrences(of: "Real time: ", with: "")))
-        if !full { time.state = prompt.contains("Real time:") ? .ok : .fail; time.detail = "real time in each reply's notes" }
-        nodes.append(time)
-
-        nodes.append(section("Language engine", "LANGUAGE ENGINE", "typos read as the closest word, words fit the room"))
-        nodes.append(section("World engine", "WORLD ENGINE"))
-        var initiative = section("Initiative engine", "INITIATIVE ENGINE")
         let nudge = !PromptBuilder.initiativeNudge(history).isEmpty
-        initiative.children.append(Node(state: .ok, name: "Nudge", detail: nudge ? "on this turn (your last messages were short)" : "standing by"))
-        nodes.append(initiative)
+        func tracked(_ marker: String) -> [Node] {
+            if !onPC || !memoryOn {
+                return [Node(state: .off, name: "Mood & relationship tracker", detail: !memoryOn ? "turn on Long-term memory" : "needs Computer mode")]
+            }
+            if builder.mood.isEmpty && builder.bond.isEmpty {
+                return [Node(state: .warn, name: "Mood & relationship tracker", detail: "nothing yet (updates after each reply)")]
+            }
+            return [Node(state: has(marker) ? .ok : .fail, name: "Feels", detail: builder.mood),
+                    Node(state: .ok, name: "With \(settings.persona.name)", detail: builder.bond)]
+        }
+
+        if full {
+            // Qwen 35B: the test prompt's sections.
+            func part(_ name: String, _ marker: String, _ detail: String = "") -> Node {
+                Node(state: has(marker) ? .ok : .fail, name: name, detail: has(marker) ? detail : "missing from the prompt")
+            }
+            nodes.append(part("Character & world", "[CHARACTER & WORLD]", "card, setting and memory filled in"))
+            nodes.append(part("Format & pacing", "[FORMAT & PACING]", "two half-paragraphs"))
+            var director = part("Director instincts", "[DIRECTOR INSTINCTS]")
+            director.children.append(Node(state: .ok, name: "Repeat guard",
+                                          detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
+            director.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "following your lead"))
+            nodes.append(director)
+            var symbols = part("Expressive symbols", "[EXPRESSIVE SYMBOLS")
+            symbols.children.append(Node(state: .ok, name: "hehe cooldown", detail: rest.isEmpty ? "ready" : "resting (used recently)"))
+            nodes.append(symbols)
+            nodes.append(part("Mood cues", "[MOOD CUES]"))
+            let firstReply = builder.messages(history: history).dropFirst().first
+            let openingFirst = !builder.opening.isEmpty && firstReply?.role == "assistant"
+                && firstReply?.content.hasPrefix(builder.macros(builder.opening).trimmingCharacters(in: .whitespacesAndNewlines)) == true
+            nodes.append(Node(state: openingFirst ? .ok : .fail, name: "Opening message", detail: openingFirst ? "always kept first" : "not first in the chat"))
+            var inner = part("Inner state", "[Inner State")
+            inner.children = tracked("[Inner State | Mood: " + builder.mood)
+            nodes.append(inner)
+            var sceneTime = part("Scene & time", "[Scene & Time")
+            sceneTime.children.append(Node(state: .ok, name: "Clock", detail: PromptBuilder.timeNote(history).replacingOccurrences(of: "Real time: ", with: "")))
+            nodes.append(sceneTime)
+            nodes.append(part("This turn", "[This Turn"))
+        } else {
+            // The phone's own models: the shared blocks.
+            nodes.append(Node(state: wired("BODY ENGINE") ? .ok : .fail, name: "Body engine", detail: "short version for phone models"))
+            nodes.append(Node(state: wired("CAST") ? .ok : .fail, name: "Cast",
+                              detail: "\(card.name): \(builder.charPronouns.isEmpty ? "pronouns unclear from card" : builder.charPronouns) · you: \"you\""))
+            nodes.append(Node(state: wired("CHARACTER:") ? .ok : .fail, name: "Character", detail: card.name))
+            var mood = Node(state: has("MOOD ENGINE: ") || builder.mood.isEmpty ? .ok : .fail, name: "Mood")
+            mood.children = tracked("MOOD ENGINE: ")
+            mood.children.append(Node(state: .ok, name: "hehe cooldown", detail: rest.isEmpty ? "ready" : "resting (used recently)"))
+            nodes.append(mood)
+            nodes.append(Node(state: has("Real time:") ? .ok : .fail, name: "Time", detail: PromptBuilder.timeNote(history).replacingOccurrences(of: "Real time: ", with: "")))
+            nodes.append(Node(state: .ok, name: "Repeat guard", detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
+            nodes.append(Node(state: wired("THIS TURN") ? .ok : .fail, name: "This-turn notes", detail: "style line, time, nudges"))
+        }
 
         nodes.append(Node(state: wired(settings.nsfw ? "NSFW ENGINE" : "NSFW: OFF") ? .ok : .fail, name: "NSFW engine",
                           detail: settings.nsfw ? "on" : (settings.isAdult ? "off" : "off (needs an 18+ birthday)")))
@@ -154,11 +164,6 @@ enum EngineCheck {
             }
         }
         nodes.append(scene)
-
-        nodes.append(section("Cast", "CAST", "\(card.name): \(builder.charPronouns.isEmpty ? "pronouns unclear from card" : builder.charPronouns) · you: \"you\"", fullOnly: false))
-        nodes.append(section("Character", "CHARACTER:", card.name, fullOnly: false))
-        nodes.append(section("Opening message", "OPENING MESSAGE", "voice sample"))
-        nodes.append(Node(state: wired("THIS TURN") ? .ok : .fail, name: "This-turn notes", detail: "style line, time, nudges"))
 
         return render(title: "ENGINE CHECK · \(card.name)", nodes: nodes)
     }

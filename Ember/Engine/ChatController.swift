@@ -471,6 +471,11 @@ final class ChatController: ObservableObject {
                     // leaves a snapshot there, so sending only reads your new message. Measured: 41 tokens, not the chat.
                     guard windowKnown, chat.messages.last?.role == .character else { return }
                     sent = Array(chat.messages[min(historyStart, chat.messages.count)...])
+                    if builder.compact && settings.generation.memory {
+                        let m = MemoryKeeper.shared.memory(for: chat)
+                        builder.summary = m.summary
+                        builder.facts = m.facts.text
+                    }
                 } else {
                     sent = await fitHistory(chat.messages, builder: builder, prefill: "",
                                             maxTokens: preset.maxTokens, settings: settings.generation, engine: engine)

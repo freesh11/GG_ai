@@ -94,7 +94,7 @@ final class MemoryKeeper {
         {"scene": "...", "mood": "...", "relationship": "..."}
         - scene: 1 to 3 short present-tense sentences about right now: where they are and what it's like there (time of day, weather or light, other people around, if known); each person's position and posture and what they're on (bed, couch, floor, chair...); how they're positioned relative to each other and any physical contact (whose hands are where); clothing that has changed; anything in their hands. Only physical facts the messages establish.
         - mood: how \(char) feels right now, in words, including mixed feelings and how strong each is, and which way it's heading (e.g. "mostly annoyed, a little hurt underneath, starting to soften"). No numbers or percentages.
-        - relationship: how \(char) feels about \(user) overall: trust, affection, attraction and tension in a few words each, and which way it's moving (e.g. "trusts them more than she admits; clearly fond; attracted but hiding it; tension low"). Changes slowly. No numbers.
+        - relationship: how \(char) feels about \(user) overall, exactly in this shape: "Trust: ..., Affection: ..., Attraction: ..., Tension: ..." with a few words each, including which way it's moving (e.g. "Trust: growing, more than she admits, Affection: clearly fond, Attraction: there but hidden, Tension: low"). Changes slowly. No numbers.
         Keep anything from the previous state the latest messages didn't change.
         """
         let about = String((card.personality.isEmpty ? card.description : card.personality).prefix(600))

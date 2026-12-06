@@ -67,7 +67,74 @@ struct PromptBuilder {
         "You are {{char}}\(charPronouns.isEmpty ? "" : " (" + charPronouns + ")"); {{user}} is \"you\" in narration. Keep everyone's names and pronouns straight."
     }
 
+    /// The Qwen 35B prompt uses its own layout: one system message with the character, world and memory filled in,
+    /// the opening always first, and this turn's state as bracket lines at the top of the latest message.
+    var compact: Bool { preset.systemPrompt == StylePreset.chaiFullPrompt }
+
+    func compactSystem(history: [ChatMessage]) -> String {
+        func orNone(_ s: String) -> String {
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? "none" : t
+        }
+        let traits = [card.description, card.personality].filter { !$0.isEmpty }.joined(separator: "\n")
+        var world = [card.scenario] + activeLore(history: history, constant: true)
+        if !persona.description.isEmpty { world.append("{{user}}: " + persona.description) }
+        let memory = [summary.isEmpty ? "" : "Story so far: " + summary, facts]
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
+        var sys = preset.systemPrompt
+            .replacingOccurrences(of: "{{char_persona}}", with: orNone(traits))
+            .replacingOccurrences(of: "{{world_context}}", with: orNone(world.filter { !$0.isEmpty }.joined(separator: "\n")))
+            .replacingOccurrences(of: "{{long_term_memory}}", with: orNone(memory))
+        let cardSys = card.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cardSys.isEmpty { sys += "\n\n" + cardSys.replacingOccurrences(of: "{{original}}", with: "") }
+        // Kept from the app: the 18+ switch and adults-only rule.
+        return macros(sys + "\n\n" + (nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff))
+    }
+
+    /// The bracket lines at the top of the latest message (Qwen 35B layout).
+    func turnHeader(_ history: [ChatMessage]) -> String {
+        var inner = "[Inner State | Mood: " + (mood.isEmpty ? "read it from the chat" : mood)
+        if !bond.isEmpty { inner += " | " + bond }
+        let time = PromptBuilder.timeNote(history).replacingOccurrences(of: "Real time: ", with: "")
+        var where_ = "[Scene & Time | Time: " + time
+        if !scene.isEmpty { where_ += " | Physical: " + scene }
+        var beat = PromptBuilder.initiativeNudge(history).isEmpty ? "follow {{user}}'s lead" : "{{char}} carries the scene with something new"
+        let anchor = introAnchor(history)
+        if !anchor.isEmpty { beat += "; " + anchor }
+        var avoid = PromptBuilder.repeatGuard(history)
+        if !PromptBuilder.giggleRest(history).isEmpty { avoid += (avoid.isEmpty ? "" : " ") + "No hehe/heh this turn." }
+        var turn = "[This Turn | Beat: " + beat + " | Avoid repeating: " + (avoid.isEmpty ? "nothing flagged" : avoid)
+        if !memories.isEmpty { turn += " | Might relate (already happened): " + memories.joined(separator: " / ") }
+        var lines = [inner + "]", where_ + "]", turn + "]"]
+        let lore = activeLore(history: history, constant: false)
+        if !lore.isEmpty { lines.append("[World Info | " + lore.joined(separator: " ") + "]") }
+        for extra in [card.postHistoryInstructions, chatNote] where !extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append("[Note | " + extra + "]")
+        }
+        return macros(lines.joined(separator: "\n"))
+    }
+
+    func compactMessages(history: [ChatMessage], includeNote: Bool) -> [PromptMessage] {
+        var out = [PromptMessage(role: "system", content: compactSystem(history: history))]
+        var turns = history
+        let open = opening.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !open.isEmpty, turns.first?.text.trimmingCharacters(in: .whitespacesAndNewlines) != open {
+            turns.insert(ChatMessage(role: .character, text: open), at: 0) // the opening stays first, even in long chats
+        }
+        for m in turns {
+            let role = m.role == .user ? "user" : "assistant"
+            let content = macros(m.text)
+            if let last = out.last, last.role == role, out.count > 1 { out[out.count - 1].content += "\n\n" + content }
+            else { out.append(PromptMessage(role: role, content: content)) }
+        }
+        if includeNote, let idx = out.lastIndex(where: { $0.role == "user" }), idx > 0 {
+            out[idx].content = turnHeader(history) + "\n" + out[idx].content
+        }
+        return out
+    }
+
     func systemText(history: [ChatMessage]) -> String {
+        if compact { return compactSystem(history: history) }
         var parts: [String] = []
         var sys = preset.systemPrompt
         let cardSys = card.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -247,6 +314,7 @@ struct PromptBuilder {
 
     /// Builds the message list. `history` must not include the reply being generated.
     func messages(history: [ChatMessage], includeNote: Bool = true) -> [PromptMessage] {
+        if compact { return compactMessages(history: history, includeNote: includeNote) }
         var out: [PromptMessage] = [PromptMessage(role: "system", content: systemText(history: history))]
         for m in history {
             let role = m.role == .user ? "user" : "assistant"
