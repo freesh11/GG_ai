@@ -61,7 +61,7 @@ enum EngineCheck {
             return Node(state: wired(header) ? .ok : .fail, name: name, detail: wired(header) ? detail : "missing from the prompt")
         }
 
-        nodes.append(section("Brain", "BRAIN", "wires the engines together"))
+        nodes.append(section("Brain", "BRAIN", "invisible director behind the character"))
         var adapt = section("Adaptability engine", "ADAPTABILITY ENGINE", "no script, reads each moment fresh")
         let guardNote = PromptBuilder.repeatGuard(history)
         adapt.children.append(Node(state: .ok, name: "Repeat guard",
