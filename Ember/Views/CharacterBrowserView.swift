@@ -15,6 +15,7 @@ struct CharacterBrowserView: View {
         ("Janitor AI", "https://janitorai.com"),
         // Janitor AI only lets some bots be downloaded; JannyAI mirrors public Janitor bots with a download button.
         ("JannyAI (Janitor cards)", "https://jannyai.com"),
+        ("CharaVault", "https://charavault.net"),
     ]
 
     var body: some View {
