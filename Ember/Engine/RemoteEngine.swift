@@ -92,7 +92,7 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
             "top_k": params.topK, "top_p": params.topP, "min_p": params.minP,
             "repeat_penalty": params.repeatPenalty, "repeat_last_n": params.repeatLastN,
             "dry_multiplier": params.dryMultiplier, "dry_base": params.dryBase,
-            "dry_allowed_length": params.dryAllowedLength, "dry_penalty_last_n": max(params.repeatLastN, 512),
+            "dry_allowed_length": params.dryAllowedLength, "dry_penalty_last_n": max(params.repeatLastN, 2048), // the last several replies, not just one or two
             "dry_sequence_breakers": ["\n", ":", "\"", "*"],
             "stop": params.stopStrings, "seed": Int(params.seed),
             "xtc_probability": params.xtcProbability, "xtc_threshold": 0.1,

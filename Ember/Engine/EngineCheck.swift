@@ -34,7 +34,7 @@ enum EngineCheck {
                                                 : (onPC ? modelName + " · on your PC" : modelName)))
 
         // Build this chat's prompt exactly the way the next reply will.
-        let preset = settings.preset(chat.presetID ?? card.presetID, model: remote?.currentModel ?? "", turn: chat.messages.count)
+        let preset = settings.preset(chat.presetID ?? card.presetID, model: remote?.currentModel ?? "")
         let full = preset.systemPrompt == StylePreset.chaiFullPrompt
         var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset, chatNote: chat.authorsNote,
                                     kind: engine?.templateKind(override: settings.generation.templateOverride) ?? .chatml,
@@ -62,6 +62,11 @@ enum EngineCheck {
         }
 
         nodes.append(section("Brain", "BRAIN", "wires the engines together"))
+        var adapt = section("Adaptability engine", "ADAPTABILITY ENGINE", "no script, reads each moment fresh")
+        let guardNote = PromptBuilder.repeatGuard(history)
+        adapt.children.append(Node(state: .ok, name: "Repeat guard",
+                                   detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
+        nodes.append(adapt)
 
         // Logic engine: in the prompt, and the hidden check really gets hidden.
         var logic = section("Logic engine", "LOGIC ENGINE", "private check before each reply")

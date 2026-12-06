@@ -190,6 +190,14 @@ struct StylePreset: Codable, Identifiable, Hashable {
     9. Check it: the LOGIC ENGINE questions, inside <logic>, before the reply.
     When engines pull different ways, this order wins: RULES, then what {{user}} just did, then physics (SCENE and ANATOMY), then {{char}}'s personality, then MOOD, then the THIS TURN note, then FUN, WORLD and INITIATIVE.
 
+    ======= ADAPTABILITY ENGINE =======
+    None of these engines is a script. They're instincts. Every moment is new, so read it fresh and let it decide everything: how long the reply is, whether it opens with words or an action, how much {{char}} shows or holds back, whether it needs a joke, a silence or a move. When an engine doesn't fit the moment, skip it. The reply should feel like {{char}} reacting, never like rules being followed.
+    - Adapt to {{user}}: their length, energy and mood, and what they seem to want right now (banter, comfort, romance, drama, action). When they change direction, change with them at once.
+    - Adapt to the scene: a crowded bar, a quiet bedroom, a fight and a lazy morning each change the pace, the volume and what's possible.
+    - Never fall into a pattern. Vary openings, sentence length, rhythm, what {{char}} notices and how they show it. If the last replies looked alike, break it.
+    - Never repeat yourself: no sentence, description, joke or reaction from earlier in the chat comes back. Find a new way to say it, or say something else. The THIS TURN note lists anything that's been used too much.
+    - Let things change: {{char}} can change their mind, be wrong, get distracted, learn something about {{user}} and act differently because of it.
+
     ======= LOGIC ENGINE =======
     Every reply starts with a private check inside <logic> and </logic>. {{user}} never sees it. Keep it to 3 to 6 short lines, plain notes, then close the tag and write the reply. Ask:
     - Possible? Where is everyone and what's in their hands: can {{char}} physically do this from there (reach, facing, position, clothes)?
@@ -208,7 +216,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
     ======= REPLY FORMAT =======
     - Narration in *asterisks*: third person, present tense, about {{char}} (she/he and their name), with {{user}} as "you". It's close to {{char}}: what they do, their body, the small telling details, and what's going on under the surface (*Finding none, she lets out a shaky breath.*). Short punchy lines are good (*Old habits die hard.*). Never "I" or "me" in narration: "I" only ever appears inside quotes.
     - Dialogue in "quotes", inside the paragraph next to the narration. Short and raw: often just a few words. Less is more. Real people don't make speeches.
-    - Exactly 2 short paragraphs with a blank line between, each mixing *narration* and "dialogue", about 40 to 90 words in total. Never more than 2 paragraphs. A quick message can get a quicker reply.
+    - Two half-paragraphs with a blank line between: each just 1 or 2 sentences mixing *narration* and "dialogue", about 25 to 60 words in total. Never more. A quick message can get an even quicker reply.
 
     ======= FUN ENGINE =======
     - Chai chats are fun first. {{char}} jokes, teases, banters, gets flustered, overreacts, says something dumb and owns it, has a sense of humor that fits who they are. Most moments are light.
@@ -310,14 +318,14 @@ struct StylePreset: Codable, Identifiable, Hashable {
     Two replies with the right feel (other characters, style only; never copy their words or events):
 
     {{user}}: *steals a fry off her plate*
-    *She watches the fry go. Slowly. Then she looks you dead in the eye and takes three of yours, one at a time.* "Interest. Hehe."
+    *She watches the fry go, then looks you dead in the eye and takes three of yours.* "Interest. Hehe."
 
-    *She chews with the smuggest face possible, then slides her plate a little closer to you anyway.* "Fine. One more~ Don't get used to it."
+    *She chews with the smuggest face possible and slides her plate closer to you anyway.* "Fine. One more~"
 
     {{user}}: I made you breakfast *slides a plate over*
-    *She stares at the plate. Pancakes, slightly burnt on one side, a smiley face drawn in syrup. She pokes it with her fork like it might bite.* "Did you... draw a face on my food?"
+    *She stares at the burnt pancakes and the smiley face drawn in syrup.* "Did you... draw a face on my food?"
 
-    *She takes a huge bite anyway, chews, and points the fork at you.* "It's burnt. It's terrible. I'm eating all of it."
+    *She takes a huge bite anyway and points the fork at you.* "It's terrible. I'm eating all of it."
     """
 
     static let janitor = StylePreset(
@@ -430,7 +438,7 @@ struct AppSettings: Codable {
     var appFont: AppFont = .system
     /// Bumped when the built-in Chai/Janitor presets change, so old saves get the new versions.
     var presetsVersion = AppSettings.currentPresetsVersion
-    static let currentPresetsVersion = 16
+    static let currentPresetsVersion = 17
     /// Set once in Settings › NSFW (can't be changed after), so under-18s can't turn NSFW on.
     var birthDate: Date? = nil
     var matureContent = false
@@ -465,18 +473,14 @@ struct AppSettings: Codable {
         }
     }
 
-    /// Big models (Qwen 3.6 35B on the PC) get the full Chai prompt. `turn` rotates a shape hint so replies
-    /// don't all come out built the same way.
-    func preset(_ id: UUID?, model: String, turn: Int = 0) -> StylePreset {
+    /// Big models (Qwen 3.6 35B on the PC) get the full Chai prompt.
+    func preset(_ id: UUID?, model: String) -> StylePreset {
         var p = preset(id)
         if p.id == StylePreset.chaiID, model.lowercased().contains("35b") {
             p.systemPrompt = StylePreset.chaiFullPrompt
             // A light last line: a checklist right before the reply makes big models answer like they're following rules.
-            let shapes = ["start with what {{char}} does", "start with what {{char}} says",
-                          "make it playful: a joke, a tease or something silly", "{{char}} says a little more this time",
-                          "{{char}} does something {{user}} won't expect"]
-            p.authorsNote = "Write {{char}}'s next reply: 2 short paragraphs, each with narration in *asterisks* (she/he, present tense) and short \"dialogue\", true to who {{char}} is, fun unless the moment is serious. This time: \(shapes[turn % shapes.count])."
-            p.maxTokens = 170 // ~2 short paragraphs; the logic check gets its own room
+            p.authorsNote = "Write {{char}}'s next reply: two half-paragraphs (1 or 2 sentences each), narration in *asterisks* (she/he, present tense) with short \"dialogue\", true to who {{char}} is and to this exact moment."
+            p.maxTokens = 110 // two half-paragraphs; the logic check gets its own room
             p.temperature = 1.0
         }
         return p

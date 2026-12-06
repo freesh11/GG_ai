@@ -157,6 +157,36 @@ struct PromptBuilder {
         return "\(days / 7) weeks"
     }
 
+    /// Adaptability engine's repeat guard: phrases (4+ words) {{char}} has used in two or more of their last 5 replies,
+    /// and an opening they've used 3 times running, named so this reply avoids them.
+    static func repeatGuard(_ history: [ChatMessage]) -> String {
+        let replies = history.filter { $0.role == .character }.suffix(5).map { $0.text.lowercased() }
+        guard replies.count >= 2 else { return "" }
+        func words(_ t: String) -> [String] {
+            t.split(whereSeparator: { !($0.isLetter || $0 == "'") }).map(String.init)
+        }
+        var seenIn: [String: Int] = [:]
+        for r in replies {
+            let w = words(r)
+            guard w.count >= 4 else { continue }
+            for g in Set((0...(w.count - 4)).map { w[$0..<$0 + 4].joined(separator: " ") }) { seenIn[g, default: 0] += 1 }
+        }
+        // Overlapping grams of one phrase collapse to the first; keep a few.
+        var phrases: [String] = []
+        for (g, n) in seenIn.sorted(by: { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }) where n >= 2 {
+            if phrases.contains(where: { $0.contains(g.split(separator: " ").prefix(2).joined(separator: " ")) }) { continue }
+            phrases.append(g)
+            if phrases.count == 4 { break }
+        }
+        var notes: [String] = []
+        if !phrases.isEmpty { notes.append("Fresh wording: don't reuse " + phrases.map { "\"\($0)\"" }.joined(separator: ", ") + ".") }
+        let openings = replies.suffix(3).map { words($0).prefix(2).joined(separator: " ") }
+        if openings.count == 3, Set(openings).count == 1, let o = openings.first, !o.isEmpty {
+            notes.append("Don't open with \"\(o)\" again; start differently.")
+        }
+        return notes.joined(separator: " ")
+    }
+
     /// Initiative engine: {{user}}'s last two messages were short, so {{char}} carries the scene.
     static func initiativeNudge(_ history: [ChatMessage]) -> String {
         let last = history.filter { $0.role == .user }.suffix(2)
@@ -170,7 +200,8 @@ struct PromptBuilder {
         let pieces = [lore.isEmpty ? "" : "World info: " + lore.joined(separator: " "),
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), PromptBuilder.giggleRest(history),
-                      PromptBuilder.timeNote(history), PromptBuilder.initiativeNudge(history), preset.authorsNote]
+                      PromptBuilder.timeNote(history), PromptBuilder.initiativeNudge(history),
+                      PromptBuilder.repeatGuard(history), preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return pieces.isEmpty ? "" : macros("======= THIS TURN =======\n" + pieces.joined(separator: "\n"))
