@@ -34,12 +34,15 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
     private var modelName = ""
     private var checkedAt: Date?
     private var speed = 0.0
+    private var timing = ""
 
     /// The computer's model, e.g. "Qwen3.6-35B-A3B-Q4_K_M".
     var currentModel: String { locked { modelName } }
 
     /// Tokens a second of the last reply written on the computer.
     var lastSpeed: Double { locked { speed } }
+    /// How the last reply went on the PC: what it had to re-read, how long that took, how fast it wrote.
+    var lastTiming: String { locked { timing } }
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
@@ -99,7 +102,7 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
         ]
         let req = try request("completion", body: body, timeout: 300)
 
-        final class Box: @unchecked Sendable { var text = ""; var reason = FinishReason.endOfTurn; var tokens = 0; var speed = 0.0 }
+        final class Box: @unchecked Sendable { var text = ""; var reason = FinishReason.endOfTurn; var tokens = 0; var speed = 0.0; var timing = "" }
         let box = Box()
         let stream = Task {
             let (bytes, response) = try await URLSession.shared.bytes(for: req)
@@ -122,7 +125,12 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
                     default: box.reason = (obj["truncated"] as? Bool == true) ? .contextFull : .endOfTurn
                     }
                     box.tokens = obj["tokens_predicted"] as? Int ?? 0
-                    box.speed = (obj["timings"] as? [String: Any])?["predicted_per_second"] as? Double ?? 0
+                    let t = obj["timings"] as? [String: Any]
+                    box.speed = t?["predicted_per_second"] as? Double ?? 0
+                    let read = t?["prompt_n"] as? Int ?? 0, readMs = t?["prompt_ms"] as? Double ?? 0
+                    let total = read + (obj["tokens_cached"] as? Int ?? 0)
+                    box.timing = String(format: "re-read %d of %d prompt tokens in %.1f s, then wrote %d tokens at %.1f tok/s",
+                                        read, total, readMs / 1000, box.tokens, box.speed)
                     break
                 }
             }
@@ -144,7 +152,7 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
             }
             throw mapped(error)
         }
-        if box.speed > 0 { locked { speed = box.speed } }
+        if box.speed > 0 { locked { speed = box.speed; timing = box.timing } }
         return GenResult(text: box.text, reason: box.reason, tokens: box.tokens, tokensPerSecond: box.speed)
     }
 

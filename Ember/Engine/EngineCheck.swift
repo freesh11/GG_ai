@@ -31,7 +31,8 @@ enum EngineCheck {
         let modelName = remote?.currentModel ?? (engine == nil ? "not loaded" : "on this phone")
         nodes.append(Node(state: engine == nil ? .fail : .ok, name: "Chat model",
                           detail: engine == nil ? (onPC ? "can't reach your PC" : "no model loaded")
-                                                : (onPC ? modelName + " · on your PC" : modelName)))
+                                                : (onPC ? modelName + " · on your PC" : modelName),
+                          children: (remote?.lastTiming ?? "").isEmpty ? [] : [Node(state: .ok, name: "Last reply", detail: remote!.lastTiming)]))
 
         // Build this chat's prompt exactly the way the next reply will.
         let preset = settings.preset(chat.presetID ?? card.presetID, model: remote?.currentModel ?? "")
