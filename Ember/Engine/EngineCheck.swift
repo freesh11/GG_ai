@@ -36,7 +36,7 @@ enum EngineCheck {
 
         // Build this chat's prompt exactly the way the next reply will.
         let preset = settings.preset(chat.presetID ?? card.presetID, model: remote?.currentModel ?? "")
-        let full = preset.systemPrompt == StylePreset.chaiFullPrompt
+        let full = StylePreset.isBig(preset.systemPrompt)
         var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset, chatNote: chat.authorsNote,
                                     kind: engine?.templateKind(override: settings.generation.templateOverride) ?? .chatml,
                                     anchorCharacter: settings.generation.characterAnchor)
@@ -77,17 +77,30 @@ enum EngineCheck {
             func part(_ name: String, _ marker: String, _ detail: String = "") -> Node {
                 Node(state: has(marker) ? .ok : .fail, name: name, detail: has(marker) ? detail : "missing from the prompt")
             }
-            nodes.append(part("Character & world", "[CHARACTER & WORLD]", "card, setting and memory filled in"))
-            nodes.append(part("Format & pacing", "[FORMAT & PACING]", "two half-paragraphs"))
-            var director = part("Director instincts", "[DIRECTOR INSTINCTS]")
-            director.children.append(Node(state: .ok, name: "Repeat guard",
-                                          detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
-            director.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "following your lead"))
-            nodes.append(director)
-            var symbols = part("Expressive symbols", "[EXPRESSIVE SYMBOLS")
-            symbols.children.append(Node(state: .ok, name: "hehe cooldown", detail: rest.isEmpty ? "ready" : "resting (used recently)"))
-            nodes.append(symbols)
-            nodes.append(part("Mood cues", "[MOOD CUES]"))
+            if preset.systemPrompt == StylePreset.melodyPrompt {
+                // Melody1437's own structured roleplay prompt.
+                nodes.append(part("Melody prompt", "<character>", "character, world, memory and style"))
+                nodes.append(part("World", "<world>"))
+                nodes.append(part("Memory", "<memory>"))
+                var style = part("Style", "<style>", "Chai length, she/you, opening voice")
+                style.children.append(Node(state: .ok, name: "Repeat guard",
+                                           detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
+                style.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "following your lead"))
+                style.children.append(Node(state: .ok, name: "hehe cooldown", detail: rest.isEmpty ? "ready" : "resting (used recently)"))
+                nodes.append(style)
+            } else {
+                nodes.append(part("Character & world", "[CHARACTER & WORLD]", "card, setting and memory filled in"))
+                nodes.append(part("Format & pacing", "[FORMAT & PACING]", "two half-paragraphs"))
+                var director = part("Director instincts", "[DIRECTOR INSTINCTS]")
+                director.children.append(Node(state: .ok, name: "Repeat guard",
+                                              detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
+                director.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "following your lead"))
+                nodes.append(director)
+                var symbols = part("Expressive symbols", "[EXPRESSIVE SYMBOLS")
+                symbols.children.append(Node(state: .ok, name: "hehe cooldown", detail: rest.isEmpty ? "ready" : "resting (used recently)"))
+                nodes.append(symbols)
+                nodes.append(part("Mood cues", "[MOOD CUES]"))
+            }
             let firstReply = builder.messages(history: history).dropFirst().first
             let openingFirst = !builder.opening.isEmpty && firstReply?.role == "assistant"
                 && firstReply?.content.hasPrefix(builder.macros(builder.opening).trimmingCharacters(in: .whitespacesAndNewlines)) == true

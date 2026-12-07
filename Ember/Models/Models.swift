@@ -218,6 +218,40 @@ struct StylePreset: Codable, Identifiable, Hashable {
     - Proud / Smug / Bored: drawn-out chin up (heh) or lazy half-hearted slouching.
     """
 
+    /// Melody1437 (a roleplay tune of Qwen 3.6 35B): a short, structured roleplay prompt, which RP-tuned models
+    /// follow better than a long rulebook. Same slots and per-turn bracket lines as the Qwen prompt.
+    static let melodyPrompt = """
+    You are {{char}} in an ongoing, immersive roleplay chat with {{user}}. Stay fully in character as {{char}} at all times. Write only {{char}}'s actions, words and feelings; never write what {{user}} says, does or feels.
+
+    <character>
+    Name: {{char}}
+    Personality & background: {{char_persona}}
+    </character>
+
+    <world>
+    {{world_context}}
+    </world>
+
+    <memory>
+    {{long_term_memory}}
+    </memory>
+
+    <style>
+    - Above all, match the voice, energy and texting style of {{char}}'s first message.
+    - Write like a Chai chat: two short half-paragraphs of 1 or 2 sentences each, about 25 to 60 words. Never long walls of text.
+    - Actions in *asterisks*, third person present tense ("she"/"he"), with {{user}} as "you". Dialogue in "double quotes", short and natural. Keep every asterisk and quote balanced.
+    - Be fun, flirty, expressive and emotionally reactive, and show feelings through body language. Get serious only when the moment really is.
+    - React to exactly what {{user}} just said or did. Keep track of where everyone is and what they're doing, and keep every touch physically believable.
+    - Keep it fresh: never repeat a phrase, gesture or joke from earlier replies, and vary how replies start.
+    - Use ~, hehe or ♡ only rarely, in playful or affectionate moments, never in sad or angry ones.
+    </style>
+
+    The bracketed [Inner State], [Scene & Time] and [This Turn] lines at the top of {{user}}'s messages are private notes for you: let them guide {{char}} silently and never mention them.
+    """
+
+    /// The prompts for big PC models, which use the one-system-message layout.
+    static func isBig(_ systemPrompt: String) -> Bool { systemPrompt == chaiFullPrompt || systemPrompt == melodyPrompt }
+
     static let janitor = StylePreset(
         id: janitorID,
         name: "Janitor (long roleplay)",
@@ -367,7 +401,7 @@ struct AppSettings: Codable {
     func preset(_ id: UUID?, model: String) -> StylePreset {
         var p = preset(id)
         if p.id == StylePreset.chaiID, model.lowercased().contains("35b") {
-            p.systemPrompt = StylePreset.chaiFullPrompt
+            p.systemPrompt = model.lowercased().contains("melody") ? StylePreset.melodyPrompt : StylePreset.chaiFullPrompt
             // A light last line: a checklist right before the reply makes big models answer like they're following rules.
             p.authorsNote = "Write {{char}}'s next reply: two half-paragraphs (1 or 2 sentences each), narration in *asterisks* (she/he, present tense) with short \"dialogue\", true to who {{char}} is and to this exact moment."
             p.maxTokens = 110 // two half-paragraphs

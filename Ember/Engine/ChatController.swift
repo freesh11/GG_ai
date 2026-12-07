@@ -228,7 +228,7 @@ final class ChatController: ObservableObject {
                                             chatNote: chat.authorsNote, kind: kind,
                                             anchorCharacter: settings.generation.characterAnchor)
                 builder.nsfw = settings.nsfw
-                if preset.systemPrompt == StylePreset.chaiFullPrompt {
+                if StylePreset.isBig(preset.systemPrompt) {
                     // The greeting this chat actually started with: the full prompt judges {{char}} by it.
                     builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
                 }
@@ -248,7 +248,7 @@ final class ChatController: ObservableObject {
                     targetID = last.id
                     prefill = builder.macros(last.text)
                 }
-                let full = preset.systemPrompt == StylePreset.chaiFullPrompt && mode != .continueLast
+                let full = StylePreset.isBig(preset.systemPrompt) && mode != .continueLast
                 streamingTargetID = targetID
                 streamingText = mode == .continueLast ? prefill : ""
 
@@ -287,7 +287,7 @@ final class ChatController: ObservableObject {
                 var params = GenParams()
                 params.maxTokens = preset.maxTokens
                 params.temperature = preset.temperature
-                if preset.systemPrompt == StylePreset.chaiFullPrompt { params.xtcProbability = 0.5 }
+                if StylePreset.isBig(preset.systemPrompt) { params.xtcProbability = 0.5 }
                 // The samplers the roleplay tunes' authors recommend.
                 let pcModel = (engine as? RemoteEngine)?.currentModel.lowercased() ?? ""
                 let tuned = pcModel.contains("styletune") || pcModel.contains("melody")
@@ -467,7 +467,7 @@ final class ChatController: ObservableObject {
                 var builder = PromptBuilder(card: card, persona: settings.persona, preset: preset, chatNote: chat.authorsNote,
                                             kind: engine.templateKind(override: settings.generation.templateOverride))
                 builder.nsfw = settings.nsfw
-                if preset.systemPrompt == StylePreset.chaiFullPrompt {
+                if StylePreset.isBig(preset.systemPrompt) {
                     builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
                 }
                 let sent: [ChatMessage]

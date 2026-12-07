@@ -69,7 +69,7 @@ struct PromptBuilder {
 
     /// The Qwen 35B prompt uses its own layout: one system message with the character, world and memory filled in,
     /// the opening always first, and this turn's state as bracket lines at the top of the latest message.
-    var compact: Bool { preset.systemPrompt == StylePreset.chaiFullPrompt }
+    var compact: Bool { StylePreset.isBig(preset.systemPrompt) }
 
     func compactSystem(history: [ChatMessage]) -> String {
         func orNone(_ s: String) -> String {
@@ -147,7 +147,7 @@ struct PromptBuilder {
         parts.append(castText)
         parts.append(nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff)
         // The full Chai prompt has the whole anatomy engine; everything else gets the short version.
-        if preset.systemPrompt != StylePreset.chaiFullPrompt { parts.append(PromptBuilder.physical) }
+        if !StylePreset.isBig(preset.systemPrompt) { parts.append(PromptBuilder.physical) }
 
         var charBlock = "======= CHARACTER: \(card.name) =======\n"
         if !card.description.isEmpty { charBlock += card.description + "\n" }
