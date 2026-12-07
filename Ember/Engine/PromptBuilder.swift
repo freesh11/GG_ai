@@ -301,7 +301,10 @@ struct PromptBuilder {
         // Words in between can't be a pronoun, so "the way she says" doesn't count.
         let someone = #"\b(my|your|our|her|his|their|the|a|an|some)\s+((?!(she|he|you|i|they|we)\b)\w+\s+){0,2}"# + verbs + #"\b"#
         let named = #"\b(?!I\b)[A-Z][a-z]+\s+"# + verbs + #"\b"#
+        // Or right at the start of an action, with no "my/the": "*dad walks in*", "mom comes over", "*suddenly someone knocks*".
+        let leading = #"(^|\*)\s*((?!(i|she|he|you|they|we|it)\b)\w+\s+){1,2}"# + verbs + #"\b"#
         let found = text.range(of: someone, options: [.regularExpression, .caseInsensitive]) != nil
+            || text.range(of: leading, options: [.regularExpression, .caseInsensitive]) != nil
             || text.range(of: named, options: .regularExpression) != nil
         return found ? "Someone else just came in or spoke in {{user}}'s message. Before anything else, give them a moment in their own voice, with real emotion (how they feel shows in what they say and how they move, named in narration), then show {{char}} reacting to them and to what they said. Don't skip them." : ""
     }
