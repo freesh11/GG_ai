@@ -60,7 +60,7 @@ struct PromptBuilder {
         ======= CAST =======
         - {{char}} (\(pron)): your main character and the heart of every reply. In narration {{char}} is always "{{char}}" or "\(charPronouns.isEmpty ? "she/he" : String(charPronouns.split(separator: "/")[0]))". "I" only appears inside quotes.
         - {{user}}: the real person you're talking with. In narration {{user}} is always "you" (your hand, your wrist), never "I", never he/she. You never write what {{user}} does, says or feels.
-        - Anyone else in the scene, including people {{user}} brings in, is a side character you also voice. While they're there they have their own personality, feelings and wants: they speak up on their own when it fits, without waiting for {{user}} to address them, in their own voice and with their emotions showing (name them in narration), and {{char}} reacts to them. Keep them separate from {{char}}: never mix their actions or words, and never call {{char}} or {{user}} by their name or pronouns.
+        - Anyone else in the scene, including people {{user}} brings in, is a side character you also voice. While they're there they have their own personality, feelings and wants: they speak up on their own when it fits, without waiting for {{user}} to address them, in their own voice and with their emotions showing (name them in narration), and {{char}} reacts to them. When {{user}} speaks to one of them, that person answers, not {{char}}. Keep them separate from {{char}}: never mix their actions or words, and never call {{char}} or {{user}} by their name or pronouns.
         """
     }
 
@@ -103,6 +103,8 @@ struct PromptBuilder {
         var beat = PromptBuilder.initiativeNudge(history).isEmpty ? "follow {{user}}'s lead" : "{{char}} carries the scene with something new"
         let arrival = PromptBuilder.arrivalNudge(history, names: [card.name, persona.name])
         if !arrival.isEmpty { beat = arrival + " " + beat }
+        let addressed = PromptBuilder.addressNudge(history, others: others, names: [card.name, persona.name])
+        if !addressed.isEmpty { beat = addressed + " " + beat }
         let anchor = introAnchor(history)
         if !anchor.isEmpty { beat += "; " + anchor }
         var avoid = PromptBuilder.repeatGuard(history)
@@ -309,6 +311,35 @@ struct PromptBuilder {
         return found ? "Someone else just came in or spoke in {{user}}'s message. Before anything else, give them a moment in their own voice, with real emotion (how they feel shows in what they say and how they move, named in narration), then show {{char}} reacting to them and to what they said. Don't skip them." : ""
     }
 
+    /// {{user}} talks to a side character ("*turns to dad* how was work?", "Mark, relax"): without this the model
+    /// answers as {{char}} instead. `others` is the tracked "Name (who): feelings; …" list, if any.
+    static func addressNudge(_ history: [ChatMessage], others: String, names: [String] = []) -> String {
+        guard let text = history.last(where: { $0.role == .user })?.text else { return "" }
+        func has(_ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        let skip = Set(names.map { $0.lowercased() }.filter { !$0.isEmpty })
+        // Someone already tracked as present: any mention means they're part of this turn.
+        let present = others.components(separatedBy: ";").compactMap { entry -> String? in
+            let name = entry.split(whereSeparator: { $0 == "(" || $0 == ":" }).first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return name.isEmpty || name.count > 30 || skip.contains(name.lowercased()) ? nil : name
+        }
+        func quoted(_ s: String) -> String { NSRegularExpression.escapedPattern(for: s) }
+        if let who = present.first(where: { has(#"\b"# + quoted($0) + #"\b"#) }) {
+            return addressLine(who)
+        }
+        // Not tracked (phone, or just walked in): a people word, but only when it's clearly spoken to or turned to,
+        // so "my dad is so annoying" doesn't count.
+        let people = #"(dad|daddy|mom|mommy|mum|mother|father|brother|bro|sister|sis|grandma|grandpa|granny|uncle|aunt|auntie|cousin|son|daughter|boss|editor|teacher|coach|friend|waiter|waitress|bartender|officer|doctor|nurse|neighbor|roommate)"#
+        let cue = #"(^|[*"\s])\s*"# + people + #"\s*[,?!]|,\s*"# + people + #"\s*[.?!"*]*\s*$|\b(turns? to|looks? (over )?at|glances? at|asks?|tells?|talks? to|says to|hugs?|calls? (out )?to|waves? at|smiles? at|nudges?)\s+(my\s+|the\s+|your\s+)?"# + people + #"\b"#
+        guard let r = text.range(of: cue, options: [.regularExpression, .caseInsensitive]),
+              let w = text[r].range(of: people, options: [.regularExpression, .caseInsensitive]) else { return "" }
+        return addressLine(String(text[r][w]).lowercased())
+    }
+
+    private static func addressLine(_ who: String) -> String {
+        "{{user}} is talking to \(who) this turn, not just {{char}}: \(who) answers first, in their own voice and mood, and actually responds to what {{user}} said or did. {{char}} can react after, briefly, but doesn't take over the reply."
+    }
+
     /// Side characters act like people, not props: they speak up on their own with their own feelings.
     static let othersNote = "They're real people with their own personality, feelings and wants. When it fits, one of them speaks up on their own (no need for {{user}} to address them): interrupting, teasing, complaining, reacting to what just happened, with their emotion clear in their voice and body language. Each sounds different from {{char}}, and {{char}} reacts to them."
 
@@ -334,7 +365,9 @@ struct PromptBuilder {
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), PromptBuilder.giggleRest(history),
                       others.isEmpty ? "" : "Also here: " + others + ". " + PromptBuilder.othersNote,
-                      PromptBuilder.timeNote(history), PromptBuilder.arrivalNudge(history, names: [card.name, persona.name]), PromptBuilder.initiativeNudge(history),
+                      PromptBuilder.timeNote(history), PromptBuilder.arrivalNudge(history, names: [card.name, persona.name]),
+                      PromptBuilder.addressNudge(history, others: others, names: [card.name, persona.name]),
+                      PromptBuilder.initiativeNudge(history),
                       PromptBuilder.repeatGuard(history), introAnchor(history), castReminder, preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
