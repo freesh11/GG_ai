@@ -44,6 +44,12 @@ struct RootView: View {
     @State private var keyboardUp = false
     @ObservedObject private var updater = AppUpdater.shared
 
+    /// How far the bar can drop into the bottom safe area and still clear the home indicator (0 on Home-button phones).
+    private static var homeIndicatorGap: CGFloat {
+        let window = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow
+        return max(0, (window?.safeAreaInsets.bottom ?? 0) - 20)
+    }
+
     private var showChats: Bool { unlocked || store.settings.unlockCode.isEmpty }
 
     var body: some View {
@@ -73,6 +79,8 @@ struct RootView: View {
                     // Out of the way inside a chat and while typing.
                     if !(tab == 0 && !chatPath.isEmpty) && !keyboardUp {
                         PillTabBar(tab: $tab, dot: updater.updateAvailable ? 2 : nil)
+                            // Sink into the home-indicator strip; negative padding keeps content's inset in step.
+                            .padding(.bottom, -Self.homeIndicatorGap)
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
@@ -140,7 +148,8 @@ struct PillTabBar: View {
                 Button { tab = item.tag } label: {
                     VStack(spacing: 2) {
                         Image(systemName: item.icon).font(.system(size: 17, weight: .semibold))
-                        Text(item.title).font(.system(size: 10, weight: on ? .bold : .semibold)).lineLimit(1)
+                        Text(item.title).font(.system(size: 10, weight: on ? .bold : .semibold))
+                            .lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .foregroundStyle(on ? Color.white : Color.white.opacity(0.55))
@@ -160,6 +169,5 @@ struct PillTabBar: View {
         .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
         .padding(.horizontal, 16)
-        .padding(.bottom, 4)
     }
 }

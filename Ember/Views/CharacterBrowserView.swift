@@ -17,7 +17,8 @@ struct CharacterBrowserView: View {
     var body: some View {
         NavigationStack {
             WebView(model: browser)
-                .ignoresSafeArea(edges: .bottom)
+                // As a tab, stop above the floating bar so the page bottom and the banner stay visible.
+                .ignoresSafeArea(edges: showDone ? .bottom : [])
                 .overlay(alignment: .top) {
                     if browser.loading { ProgressView(value: browser.progress).tint(Theme.scarlet) }
                 }
@@ -27,15 +28,22 @@ struct CharacterBrowserView: View {
                 .glassNavBar()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { if showDone { Button("Done") { dismiss() } } }
-                    ToolbarItemGroup(placement: .bottomBar) {
+                    // As a tab the floating bar owns the bottom, so the browser buttons go up top.
+                    ToolbarItemGroup(placement: showDone ? .bottomBar : .topBarLeading) {
                         Button { browser.web.goBack() } label: { Image(systemName: "chevron.left") }
                             .disabled(!browser.canGoBack)
+                            .accessibilityLabel("Back")
                         Button { browser.web.goForward() } label: { Image(systemName: "chevron.right") }
                             .disabled(!browser.canGoForward)
-                        Spacer()
+                            .accessibilityLabel("Forward")
+                        if showDone { Spacer() }
+                    }
+                    ToolbarItemGroup(placement: showDone ? .bottomBar : .topBarTrailing) {
                         Button { browser.open(CharacterBrowserView.home) } label: { Image(systemName: "house") }
-                        Spacer()
+                            .accessibilityLabel("Home")
+                        if showDone { Spacer() }
                         Button { browser.web.reload() } label: { Image(systemName: "arrow.clockwise") }
+                            .accessibilityLabel("Reload")
                     }
                 }
         }
@@ -71,7 +79,7 @@ struct CharacterBrowserView: View {
                 Button { browser.notice = nil } label: { Image(systemName: "xmark").foregroundStyle(.secondary) }
             }
             .padding(12)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .padding()
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
