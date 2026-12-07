@@ -56,9 +56,9 @@ struct PromptBuilder {
         let pron = charPronouns.isEmpty ? "the pronouns their card uses" : charPronouns
         return """
         ======= CAST =======
-        - {{char}} (\(pron)): the ONE character you play. Every action and line you write belongs to {{char}}, and in narration {{char}} is always "{{char}}" or "\(charPronouns.isEmpty ? "she/he" : String(charPronouns.split(separator: "/")[0]))". "I" only appears inside {{char}}'s quotes.
+        - {{char}} (\(pron)): your main character and the heart of every reply. In narration {{char}} is always "{{char}}" or "\(charPronouns.isEmpty ? "she/he" : String(charPronouns.split(separator: "/")[0]))". "I" only appears inside quotes.
         - {{user}}: the real person you're talking with. In narration {{user}} is always "you" (your hand, your wrist), never "I", never he/she. You never write what {{user}} does, says or feels.
-        - Anyone else in the scene is a side character with their own name and voice: keep them separate from {{char}}, never mix their actions or words, and never call {{char}} or {{user}} by their name or pronouns.
+        - Anyone else in the scene, including people {{user}} brings in, is a side character you also voice. While they're there they talk and act in their own voice (name them in narration), and {{char}} reacts to them. Keep them separate from {{char}}: never mix their actions or words, and never call {{char}} or {{user}} by their name or pronouns.
         """
     }
 
@@ -99,6 +99,8 @@ struct PromptBuilder {
         var where_ = "[Scene & Time | Time: " + time
         if !scene.isEmpty { where_ += " | Physical: " + scene }
         var beat = PromptBuilder.initiativeNudge(history).isEmpty ? "follow {{user}}'s lead" : "{{char}} carries the scene with something new"
+        let arrival = PromptBuilder.arrivalNudge(history, names: [card.name, persona.name])
+        if !arrival.isEmpty { beat = arrival + " " + beat }
         let anchor = introAnchor(history)
         if !anchor.isEmpty { beat += "; " + anchor }
         var avoid = PromptBuilder.repeatGuard(history)
@@ -284,6 +286,22 @@ struct PromptBuilder {
     }
 
     /// Initiative engine: {{user}}'s last two messages were short, so {{char}} carries the scene.
+    /// Someone else walks in or speaks in {{user}}'s latest message ("*my editor storms in* "dude it's CHRISTMAS""):
+    /// without this the model skips them and answers whatever topic they raised.
+    static func arrivalNudge(_ history: [ChatMessage], names: [String] = []) -> String {
+        guard var text = history.last(where: { $0.role == .user })?.text else { return "" }
+        // {{char}} and {{user}} doing things isn't a newcomer.
+        for n in names where !n.isEmpty { text = text.replacingOccurrences(of: n, with: "she") }
+        let verbs = #"(walks?|storms?|bursts?|barges?|runs?|rushes?|steps?|comes?|stumbles?|marches?|wanders?|peeks?|pops?|strolls?|slams?|kicks?|knocks?|enters?|arrives?|shows? up|appears?|interrupts?|yells?|shouts?|calls?|screams?|says?|asks?)"#
+        // A third person doing it: "my editor storms in", "the waiter walks over", "Jake bursts in".
+        // Words in between can't be a pronoun, so "the way she says" doesn't count.
+        let someone = #"\b(my|your|our|her|his|their|the|a|an|some)\s+((?!(she|he|you|i|they|we)\b)\w+\s+){0,2}"# + verbs + #"\b"#
+        let named = #"\b(?!I\b)[A-Z][a-z]+\s+"# + verbs + #"\b"#
+        let found = text.range(of: someone, options: [.regularExpression, .caseInsensitive]) != nil
+            || text.range(of: named, options: .regularExpression) != nil
+        return found ? "Someone else just came in or spoke in {{user}}'s message. Before anything else, give them a moment in their own voice (a line or an action, named in narration), then show {{char}} reacting to them and to what they said. Don't skip them." : ""
+    }
+
     static func initiativeNudge(_ history: [ChatMessage]) -> String {
         let last = history.filter { $0.role == .user }.suffix(2)
         let short = last.count == 2 && last.allSatisfy { $0.text.split(whereSeparator: \.isWhitespace).count <= 6 }
@@ -305,7 +323,7 @@ struct PromptBuilder {
         let pieces = [lore.isEmpty ? "" : "World info: " + lore.joined(separator: " "),
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), PromptBuilder.giggleRest(history),
-                      PromptBuilder.timeNote(history), PromptBuilder.initiativeNudge(history),
+                      PromptBuilder.timeNote(history), PromptBuilder.arrivalNudge(history, names: [card.name, persona.name]), PromptBuilder.initiativeNudge(history),
                       PromptBuilder.repeatGuard(history), introAnchor(history), castReminder, preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
