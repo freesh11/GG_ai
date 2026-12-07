@@ -81,6 +81,8 @@ struct RootView: View {
                         PillTabBar(tab: $tab, dot: updater.updateAvailable ? 2 : nil)
                             // Sink into the home-indicator strip; negative padding keeps content's inset in step.
                             .padding(.bottom, -Self.homeIndicatorGap)
+                            // Extra room so the last thing on every page scrolls clear above the bar (padding is see-through to taps).
+                            .padding(.top, 24)
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
