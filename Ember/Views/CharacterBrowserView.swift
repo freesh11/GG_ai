@@ -9,14 +9,8 @@ struct CharacterBrowserView: View {
 
     @StateObject private var browser = BrowserModel()
 
-    static let sites: [(name: String, url: String)] = [
-        ("Chub", "https://chub.ai/characters"),
-        ("Character Tavern", "https://character-tavern.com/search/cards"),
-        ("Janitor AI", "https://janitorai.com"),
-        // Janitor AI only lets some bots be downloaded; JannyAI mirrors public Janitor bots with a download button.
-        ("JannyAI (Janitor cards)", "https://jannyai.com"),
-        ("CharaVault", "https://charavault.net"),
-    ]
+    /// The one source: JannyAI's character search (public Janitor AI bots, with a download button).
+    static let home = "https://jannyai.com/characters/search"
 
     var body: some View {
         NavigationStack {
@@ -37,11 +31,7 @@ struct CharacterBrowserView: View {
                         Button { browser.web.goForward() } label: { Image(systemName: "chevron.right") }
                             .disabled(!browser.canGoForward)
                         Spacer()
-                        Menu {
-                            ForEach(CharacterBrowserView.sites, id: \.url) { site in
-                                Button(site.name) { browser.open(site.url) }
-                            }
-                        } label: { Image(systemName: "globe") }
+                        Button { browser.open(CharacterBrowserView.home) } label: { Image(systemName: "house") }
                         Spacer()
                         Button { browser.web.reload() } label: { Image(systemName: "arrow.clockwise") }
                     }
@@ -58,7 +48,7 @@ struct CharacterBrowserView: View {
                 }
                 try? FileManager.default.removeItem(at: url)
             }
-            if browser.web.url == nil { browser.open(CharacterBrowserView.sites[0].url) }
+            if browser.web.url == nil { browser.open(CharacterBrowserView.home) }
         }
     }
 
@@ -87,7 +77,7 @@ struct CharacterBrowserView: View {
 }
 
 @MainActor
-final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKDownloadDelegate {
+final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     enum Notice { case imported(UUID, String), failed(String) }
 
     let web: WKWebView
@@ -101,13 +91,71 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKDo
 
     private var observers: [NSKeyValueObservation] = []
 
+    /// Ad and popup networks, blocked before they load, plus common ad slots hidden.
+    static let adRules = #"""
+    [{"trigger": {"url-filter": "^https?://([^/]*\\.)?doubleclick\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?googlesyndication\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?googleadservices\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?adservice\\.google\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?googletagservices\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?amazon-adsystem\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?adnxs\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?taboola\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?outbrain\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?popads\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?popcash\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?propellerads\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?propellerclick\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?exoclick\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?exosrv\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?juicyads\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?trafficjunky\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?trafficjunky\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?adsterra\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?a-ads\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?hilltopads\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?monetag\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?ezoic\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?ezojs\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?pubmatic\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?rubiconproject\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?openx\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?criteo\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?criteo\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?media\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?mgid\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?revcontent\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?adform\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?yieldmo\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?33across\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?sharethrough\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?onclickads\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?clickadu\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?adcash\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?popunder\\.net[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?realsrv\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?tsyndicate\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?magsrv\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?adskeeper\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?ad-maven\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?admaven\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?highperformanceformat\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?profitablegatecpm\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?effectivegatecpm\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?galaksion\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?richads\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?pushground\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?zeydoo\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?bidvertiser\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": "^https?://([^/]*\\.)?infolinks\\.com[/:]"}, "action": {"type": "block"}}, {"trigger": {"url-filter": ".*"}, "action": {"type": "css-display-none", "selector": "ins.adsbygoogle, .adsbygoogle, [id^='google_ads'], [id^='div-gpt-ad'], [class*='advert'], [id*='advert'], [class*='ad-slot'], [id*='ad-slot'], [class*='ad-banner'], [class*='adBanner'], iframe[src*='doubleclick'], iframe[id*='google_ads']"}}]
+    """#
+
+    /// Phone-width page, no sideways scrolling, no ad leftovers, and no pop-up windows from page scripts.
+    static let fitAndClean = """
+    (function () {
+      var m = document.querySelector('meta[name=viewport]');
+      if (!m) { m = document.createElement('meta'); m.name = 'viewport'; (document.head || document.documentElement).appendChild(m); }
+      m.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+      var s = document.createElement('style');
+      s.textContent = 'html,body{max-width:100%!important;overflow-x:hidden!important}' +
+        'img,video,iframe,table,pre{max-width:100%!important}img{height:auto}';
+      (document.head || document.documentElement).appendChild(s);
+      window.open = function () { return null; };
+      // Ad iframes injected from other sites (captcha frames stay).
+      var sweep = function () {
+        document.querySelectorAll('iframe').forEach(function (f) {
+          try {
+            var h = new URL(f.src || 'about:blank', location.href).hostname;
+            if (h && !h.endsWith('jannyai.com') && h.indexOf('cloudflare') < 0) f.remove();
+          } catch (e) {}
+        });
+      };
+      sweep();
+      new MutationObserver(sweep).observe(document.documentElement, { childList: true, subtree: true });
+    })();
+    """
+
+    /// Pages stay on JannyAI; card files and Cloudflare's check may come from elsewhere.
+    static func allowed(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        if ["about", "blob", "data"].contains(scheme) { return true }
+        let host = url.host?.lowercased() ?? ""
+        if host == "jannyai.com" || host.hasSuffix(".jannyai.com") || host.hasSuffix("cloudflare.com") { return true }
+        return ["png", "json", "webp"].contains(url.pathExtension.lowercased())
+    }
+
+    private var rulesReady = false
+    private var pending: URL?
+
     override init() {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default() // stays signed in to Chub between visits
+        config.websiteDataStore = .default() // stays signed in between visits
+        config.userContentController.addUserScript(
+            WKUserScript(source: BrowserModel.fitAndClean, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         web.allowsBackForwardNavigationGestures = true
+        // Mobile Safari's name, so sites send their phone layout instead of the desktop one.
+        web.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        web.isOpaque = false
+        web.backgroundColor = .black
+        web.scrollView.backgroundColor = .black
         super.init()
         web.navigationDelegate = self
+        web.uiDelegate = self
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "ember-adblock-1", encodedContentRuleList: BrowserModel.adRules) { [weak self] list, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let list { self.web.configuration.userContentController.add(list) }
+                self.rulesReady = true
+                if let url = self.pending { self.pending = nil; self.web.load(URLRequest(url: url)) }
+            }
+        }
         observers = [
             web.observe(\.title) { [weak self] w, _ in MainActor.assumeIsolated { self?.title = w.title?.isEmpty == false ? w.title! : "Browse characters" } },
             web.observe(\.isLoading) { [weak self] w, _ in MainActor.assumeIsolated { self?.loading = w.isLoading } },
@@ -118,7 +166,15 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKDo
     }
 
     func open(_ string: String) {
-        if let url = URL(string: string) { web.load(URLRequest(url: url)) }
+        guard let url = URL(string: string) else { return }
+        if rulesReady { web.load(URLRequest(url: url)) } else { pending = url } // the blocker is ready in a moment
+    }
+
+    /// Pop-up windows: a JannyAI link that wants a new tab opens here instead; anything else is dropped.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url, BrowserModel.allowed(url) { webView.load(action.request) }
+        return nil
     }
 
     // MARK: Turning card links into downloads
@@ -126,7 +182,13 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKDo
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         // "Download" buttons (including ones that build the file in the page) become downloads.
-        decisionHandler(action.shouldPerformDownload ? .download : .allow)
+        if action.shouldPerformDownload { decisionHandler(.download); return }
+        // Ad redirects ("click anywhere" popunders) try to take the whole page somewhere else.
+        if action.targetFrame?.isMainFrame ?? true, let url = action.request.url, !BrowserModel.allowed(url) {
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
