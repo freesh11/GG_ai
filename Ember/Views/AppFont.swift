@@ -117,31 +117,35 @@ struct FontPickerView: View {
     @EnvironmentObject var store: DataStore
 
     var body: some View {
-        List {
-            ForEach(AppFont.allCases) { f in
-                Button {
-                    store.settings.appFont = f
-                    f.applyToNavigationBars()
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(f.title).font(f.font(.headline))
-                            (Text("hehe~ ").font(f.font(.subheadline))
-                             + Text("smiles softly").font(f.italic(.subheadline))
-                             + Text(" hey you, missed me?").font(f.font(.subheadline)))
-                                .foregroundStyle(.secondary)
+        CardPage {
+            CardGroup {
+                ForEach(Array(AppFont.allCases.enumerated()), id: \.element) { index, f in
+                    if index > 0 { CardDivider() }
+                    Button {
+                        store.settings.appFont = f
+                        f.applyToNavigationBars()
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(f.title).font(f.font(.headline))
+                                (Text("hehe~ ").font(f.font(.subheadline))
+                                 + Text("smiles softly").font(f.italic(.subheadline))
+                                 + Text(" hey you, missed me?").font(f.font(.subheadline)))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if store.settings.appFont == f {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
+                            }
                         }
-                        Spacer()
-                        if store.settings.appFont == f {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
-                        }
+                        .foregroundStyle(.primary)
+                        .cardRowPadding()
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(.primary)
+                    .buttonStyle(.plain)
                 }
-                .glassRow()
             }
         }
-        .spaceBackground()
         .navigationTitle("Font")
     }
 }

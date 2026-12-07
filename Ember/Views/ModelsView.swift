@@ -14,56 +14,67 @@ struct ModelsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            CardPage {
+                CardGroup(title: "On this iPhone", footer: "Tap a model to use it. This phone has about \(Int(ramGB.rounded())) GB of memory: 8B models (~5 GB) are safe, 12B (~7 GB) is the most that fits.") {
                     if models.files.isEmpty {
                         Text("No models yet. Download one below, or import a .gguf from the Files app.")
                             .foregroundStyle(.secondary)
+                            .cardRowPadding()
+                        CardDivider()
                     }
                     ForEach(models.files) { f in
-                        Button {
-                            select(f.name)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(f.name).font(.subheadline).foregroundStyle(.primary).lineLimit(2)
-                                    Text(f.size.gbString).font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            Button { select(f.name) } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(f.name).font(.subheadline).foregroundStyle(.primary).lineLimit(2)
+                                        Text(f.size.gbString).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if store.settings.selectedModelFile == f.name {
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
+                                    }
                                 }
-                                Spacer()
-                                if store.settings.selectedModelFile == f.name {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
-                                }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            Button { pendingDelete = f } label: {
+                                Image(systemName: "trash").foregroundStyle(.secondary).frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Delete \(f.name)")
                         }
-                        .swipeActions {
-                            Button(role: .destructive) { pendingDelete = f } label: { Label("Delete", systemImage: "trash") }
-                        }
+                        .cardRowPadding()
+                        CardDivider()
                     }
                     Button { showImporter = true } label: {
                         Label(models.importing ? "Copying…" : "Import .gguf from Files", systemImage: "folder")
                     }
                     .disabled(models.importing)
-                } header: { Text("On this iPhone") } footer: {
-                    Text("Tap a model to use it. This phone has about \(Int(ramGB.rounded())) GB of memory: 8B models (~5 GB) are safe, 12B (~7 GB) is the most that fits.")
+                    .cardRowPadding()
                 }
 
                 if let name = models.downloadName {
-                    Section("Downloading") {
+                    CardGroup(title: "Downloading") {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(name).font(.subheadline).lineLimit(1)
                             ProgressView(value: models.downloadProgress ?? 0)
                             Text("\(Int((models.downloadProgress ?? 0) * 100))% · you can leave the app, it keeps downloading")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Button("Cancel download", role: .destructive) { models.cancelDownload() }
+                        .cardRowPadding()
+                        CardDivider()
+                        Button("Cancel download", role: .destructive) { models.cancelDownload() }.cardRowPadding()
                     }
                 }
                 if let err = models.downloadError {
-                    Section { Text(err).foregroundStyle(.red).font(.footnote) }
+                    CardGroup { Text(err).foregroundStyle(.red).font(.footnote).cardRowPadding() }
                 }
 
-                Section {
-                    ForEach(ModelManager.suggestions.filter { !$0.pcOnly }) { s in
+                CardGroup(title: "Uncensored roleplay models", footer: "Installing a model switches to it and sets up Chai-style replies: short, casual and in character.") {
+                    let phoneModels = ModelManager.suggestions.filter { !$0.pcOnly }
+                    ForEach(Array(phoneModels.enumerated()), id: \.element.id) { index, s in
+                        if index > 0 { CardDivider() }
                         let have = models.files.contains { $0.name == s.file }
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -76,36 +87,38 @@ struct ModelsView: View {
                                 Image(systemName: "checkmark").foregroundStyle(.secondary)
                             } else {
                                 Button("Install") { models.download(urlString: s.url) }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(.borderedProminent)
+                                    .buttonBorderShape(.capsule)
+                                    .controlSize(.small)
                                     .disabled(models.downloadName != nil)
                             }
                         }
+                        .cardRowPadding()
                     }
-                } header: { Text("Uncensored roleplay models") } footer: {
-                    Text("Installing a model switches to it and sets up Chai-style replies: short, casual and in character.")
                 }
 
-                Section {
+                CardGroup(title: "Download from a link", footer: "On Hugging Face, open Files and versions, long-press the download arrow next to the .gguf file, and copy the link.") {
                     TextField("https://huggingface.co/…/resolve/main/model.gguf", text: $customURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
+                        .cardRowPadding()
+                    CardDivider()
                     Button("Download") {
                         models.download(urlString: customURL)
                         customURL = ""
                     }
                     .disabled(customURL.isEmpty || models.downloadName != nil)
-                } header: { Text("Download from a link") } footer: {
-                    Text("On Hugging Face, open Files and versions, long-press the download arrow next to the .gguf file, and copy the link.")
+                    .cardRowPadding()
                 }
 
-                Section {
+                CardGroup {
                     Button("Unload model from memory") {
                         Task { await ChatController.unloadModel() }
                     }
+                    .cardRowPadding()
                 }
             }
-            .spaceBackground()
             .glassNavBar()
             .navigationTitle("Models")
             .refreshable { models.refresh() }

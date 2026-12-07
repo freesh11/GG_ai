@@ -17,41 +17,50 @@ struct UpdateSection: View {
     }
 
     var body: some View {
-        Section {
-            LabeledContent("Installed", value: updater.currentBuild)
+        CardGroup(title: "App updates", footer: "Uses the same certificate you sign with. The new version is signed on your phone and installed over this one, so your chats and models stay.") {
+            ValueRow(title: "Installed", value: updater.currentBuild)
             if let latest = updater.latestBuild {
-                LabeledContent("Latest on GitHub", value: updater.updateAvailable ? "build \(latest), new" : "build \(latest), up to date")
+                CardDivider()
+                ValueRow(title: "Latest on GitHub", value: updater.updateAvailable ? "build \(latest), new" : "build \(latest), up to date")
             }
-            Button { picking = .p12 } label: { checkRow("Certificate (.p12)", done: updater.hasP12) }
-            Button { picking = .profile } label: { checkRow("Provisioning profile", done: updater.hasProfile) }
+            CardDivider()
+            Button { picking = .p12 } label: { checkRow("Certificate (.p12)", done: updater.hasP12) }.cardRowPadding()
+            CardDivider()
+            Button { picking = .profile } label: { checkRow("Provisioning profile", done: updater.hasProfile) }.cardRowPadding()
+            CardDivider()
             SecureField("Certificate password", text: Binding(get: { updater.password }, set: { updater.password = $0 }))
                 .textContentType(.password)
-
+                .cardRowPadding()
+            CardDivider()
             Button { updater.updateFromGitHub() } label: {
                 Label("Update to the latest build", systemImage: "arrow.down.circle")
             }
             .disabled(!updater.ready || updater.busy)
+            .cardRowPadding()
+            CardDivider()
             Button { picking = .ipa } label: {
                 Label("Update from IPA file…", systemImage: "doc.badge.arrow.up")
             }
             .disabled(!updater.ready || updater.busy)
+            .cardRowPadding()
 
             if updater.busy || updater.status != nil {
+                CardDivider()
                 HStack(spacing: 10) {
                     if updater.busy { ProgressView() }
                     Text(updater.status ?? "").font(.footnote)
                 }
+                .cardRowPadding()
             }
             if let err = updater.error {
-                Text(err).font(.footnote).foregroundStyle(Theme.scarlet)
+                CardDivider()
+                Text(err).font(.footnote).foregroundStyle(Theme.scarlet).cardRowPadding()
             }
             if updater.hasP12 || updater.hasProfile {
-                Button("Remove certificate", role: .destructive) { updater.removeCertificate() }
+                CardDivider()
+                Button("Remove certificate", role: .destructive) { updater.removeCertificate() }.cardRowPadding()
             }
-        } header: { Text("App updates") } footer: {
-            Text("Uses the same certificate you sign with. The new version is signed on your phone and installed over this one, so your chats and models stay.")
         }
-        .glassRow()
         .sheet(item: $picking) { target in
             DocumentPicker(types: target.types, asCopy: true) { urls in
                 picking = nil
