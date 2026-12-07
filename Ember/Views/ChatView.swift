@@ -181,9 +181,11 @@ struct ChatView: View {
                     }
                 } label: {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 20))
-                        .frame(width: 30, height: 42)
-                        .foregroundStyle(Theme.accentGradient)
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .foregroundStyle(Theme.violet)
+                        .background(Theme.card, in: Circle())
+                        .overlay(Circle().stroke(Theme.cardBorder, lineWidth: 0.5))
                 }
                 .accessibilityLabel("Suggest my reply")
             }
@@ -192,24 +194,26 @@ struct ChatView: View {
                 .font(store.settings.appFont.font(.body))
                 .focused($inputFocused)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
+                .padding(.vertical, 11)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
             if controller.isGenerating {
                 Button { controller.stop() } label: {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 32)).frame(height: 42)
+                    Image(systemName: "stop.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 44, height: 44).background(Theme.scarlet, in: Circle())
                 }
+                .accessibilityLabel("Stop")
             } else {
                 Button {
                     let text = input
                     input = ""
                     controller.send(text)
                 } label: {
-                    Image(systemName: input.isEmpty ? "ellipsis.bubble.fill" : "arrow.up.circle.fill")
-                        .font(.system(size: input.isEmpty ? 24 : 32))
-                        .frame(width: 34, height: 42)
-                        .foregroundStyle(Theme.accentGradient)
-                        .shadow(color: Theme.scarlet.opacity(0.3), radius: 12)
+                    Image(systemName: input.isEmpty ? "ellipsis" : "arrow.up")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.scarlet, in: Circle())
                 }
                 .accessibilityLabel(input.isEmpty ? "Let them keep talking" : "Send")
             }
@@ -234,7 +238,7 @@ struct ChatView: View {
             Button { shareChat(card: card, chat: chat) } label: { Label("Share chat as text", systemImage: "square.and.arrow.up") }
             Divider()
             Button(role: .destructive) { confirmReset = true } label: { Label("New chat", systemImage: "arrow.counterclockwise") }
-        } label: { Image(systemName: "ellipsis.circle") }
+        } label: { Image(systemName: "ellipsis") }
     }
 
     private func subtitle(chat: Chat, card: CharacterCard) -> String {
@@ -322,8 +326,9 @@ struct MessageRow: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
-                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .shadow(color: Theme.scarlet.opacity(0.22), radius: 16, y: 4)
+                    .background(Theme.scarlet, in: UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleRadius,
+                                                                          bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: 4,
+                                                                          style: .continuous))
                     .contextMenu { menu }
             }
         } else {
@@ -343,6 +348,8 @@ struct MessageRow: View {
                             Text("\(message.selected + 1)/\(message.swipes.count)")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             Button { onSwipe(1) } label: { Image(systemName: "chevron.right") }
+                            Button(action: onReroll) { Image(systemName: "arrow.clockwise") }
+                                .accessibilityLabel("Reroll")
                         }
                         .font(.footnote.weight(.semibold))
                         .padding(.leading, 8)

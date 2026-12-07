@@ -3,13 +3,13 @@ import UIKit
 
 /// Night-sky theme: deep space background, scarlet and violet accents, glassy panels.
 enum Theme {
-    static let scarlet = Color(red: 1.0, green: 0.18, blue: 0.33)
+    static let scarlet = Color(red: 1.0, green: 0.231, blue: 0.361) // #FF3B5C
     static let crimson = Color(red: 0.72, green: 0.06, blue: 0.22)
     static let violet = Color(red: 0.55, green: 0.32, blue: 1.0)
-    static let card = Color.white.opacity(0.06)
-    static let cardBorder = Color.white.opacity(0.06)
-
-    static let userBubble = LinearGradient(colors: [scarlet, crimson], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let card = Color.white.opacity(0.08)
+    static let cardBorder = Color.white.opacity(0.09)
+    /// Chat bubbles stay squarer than the rest of the (round) UI; the corner by the speaker is tighter.
+    static let bubbleRadius: CGFloat = 14
     static let accentGradient = LinearGradient(colors: [scarlet, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
@@ -258,17 +258,20 @@ extension View {
         listRowBackground(Theme.card)
     }
 
-    func glassTabBar() -> some View {
-        self
-            .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
+    /// Round card behind a list row that stands on its own (Chats list).
+    func cardRow() -> some View {
+        listRowBackground(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.card)
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5)))
     }
 
-    /// Frosted glass chat bubble.
+    /// The character's chat bubble: flat card, squarer corners, tight top-left corner.
     func glassBubble() -> some View {
-        self
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: Theme.bubbleRadius,
+                                           bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: Theme.bubbleRadius,
+                                           style: .continuous)
+        return self
+            .background(Theme.card, in: shape)
+            .overlay(shape.stroke(Theme.cardBorder, lineWidth: 0.5))
     }
 
     /// Glass navigation bar so the stars show through.

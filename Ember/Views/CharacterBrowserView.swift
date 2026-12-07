@@ -6,6 +6,8 @@ struct CharacterBrowserView: View {
     @EnvironmentObject var store: DataStore
     @Environment(\.dismiss) private var dismiss
     var onOpenChat: (UUID) -> Void
+    /// Off when it's the Discover tab rather than a full-screen sheet.
+    var showDone = true
 
     @StateObject private var browser = BrowserModel()
 
@@ -24,7 +26,7 @@ struct CharacterBrowserView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .glassNavBar()
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { if showDone { Button("Done") { dismiss() } } }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button { browser.web.goBack() } label: { Image(systemName: "chevron.left") }
                             .disabled(!browser.canGoBack)

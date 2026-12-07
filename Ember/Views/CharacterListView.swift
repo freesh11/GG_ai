@@ -5,12 +5,13 @@ import PhotosUI
 struct CharacterListView: View {
     @EnvironmentObject var store: DataStore
     @EnvironmentObject var models: ModelManager
+    /// Owned by RootView so Discover can open a chat and the tab bar can hide inside one.
+    @Binding var path: [UUID]
     var openModels: () -> Void
     var openSettings: () -> Void = {}
     var lock: () -> Void = {}
     @ObservedObject private var updater = AppUpdater.shared
 
-    @State private var path: [UUID] = []
     @State private var showImporter = false
     @State private var editing: CharacterCard? = nil
     @State private var importError: String? = nil
@@ -41,6 +42,8 @@ struct CharacterListView: View {
                         }
                     }
                     .glassRow()
+                } else {
+                    Section { modelStrip }.cardRow()
                 }
                 if updater.updateAvailable, let latest = updater.latestBuild {
                     Section {
@@ -56,7 +59,7 @@ struct CharacterListView: View {
                     NavigationLink(value: card.id) {
                         row(card)
                     }
-                    .glassRow()
+                    .cardRow()
                     .swipeActions {
                         Button(role: .destructive) { pendingDelete = card } label: { Label("Delete", systemImage: "trash") }
                         Button { editing = card } label: { Label("Edit", systemImage: "pencil") }.tint(.gray)
@@ -157,6 +160,22 @@ struct CharacterListView: View {
                     if let c = pendingDelete { store.delete(c.id) }
                     pendingDelete = nil
                 }
+            }
+        }
+    }
+
+    /// Which model is answering, and how fast the last reply was on the PC.
+    private var modelStrip: some View {
+        let pc = store.settings.computer.enabled
+        let remote = RemoteEngine.shared
+        let name = (pc ? remote.currentModel : store.settings.selectedModelFile ?? "").replacingOccurrences(of: ".gguf", with: "")
+        return HStack(spacing: 10) {
+            Circle().fill(Color.green).frame(width: 8, height: 8)
+            Text("\(name.isEmpty ? "Model" : name) · \(pc ? "on your PC" : "on this iPhone")")
+                .font(store.settings.appFont.font(.footnote, bold: true)).lineLimit(1)
+            Spacer()
+            if pc, remote.lastSpeed > 0 {
+                Text(String(format: "%.0f tok/s", remote.lastSpeed)).font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
