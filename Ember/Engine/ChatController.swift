@@ -288,9 +288,15 @@ final class ChatController: ObservableObject {
                 params.maxTokens = preset.maxTokens
                 params.temperature = preset.temperature
                 if preset.systemPrompt == StylePreset.chaiFullPrompt { params.xtcProbability = 0.5 }
+                // The samplers the roleplay tunes' authors recommend.
+                let pcModel = (engine as? RemoteEngine)?.currentModel.lowercased() ?? ""
+                let tuned = pcModel.contains("styletune") || pcModel.contains("melody")
+                if pcModel.contains("styletune") { params.temperature = 1.0 }
+                if pcModel.contains("melody") { params.temperature = 0.8 }
                 params.topK = settings.generation.topK
-                params.topP = settings.generation.topP
-                params.minP = settings.generation.minP
+                params.topP = pcModel.contains("melody") ? 0.95 : settings.generation.topP
+                params.minP = pcModel.contains("styletune") ? 0.10 : pcModel.contains("melody") ? 0.03 : settings.generation.minP
+                if tuned { params.xtcProbability = 0 } // their own recommended settings, without extra randomness
                 params.repeatPenalty = settings.generation.repeatPenalty
                 params.repeatLastN = settings.generation.repeatLastN
                 params.dryMultiplier = settings.generation.dryMultiplier

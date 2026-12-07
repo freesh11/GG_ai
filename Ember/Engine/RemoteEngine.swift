@@ -88,7 +88,9 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
                   cancel: CancelToken, update: @escaping (String) -> Void) async throws -> GenResult {
         guard let formatted = format(messages, addAssistant: true) else { throw EngineError.templateFailed }
         // Qwen 3 models write a long <think> section first; this empty one is their official "answer directly" switch.
-        let skipThinking = locked { modelName }.lowercased().contains("qwen3") ? "<think>\n\n</think>\n\n" : ""
+        // Qwen-based tunes (Melody1437...) don't say "qwen3" in their name, so their chat template decides too.
+        let thinks = locked { modelName.lowercased().contains("qwen3") || (template ?? "").contains("enable_thinking") }
+        let skipThinking = thinks ? "<think>\n\n</think>\n\n" : ""
         let body: [String: Any] = [
             "prompt": formatted + skipThinking + prefill, "stream": true, "cache_prompt": true,
             "n_predict": params.maxTokens, "temperature": params.temperature,

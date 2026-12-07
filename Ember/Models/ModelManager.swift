@@ -74,6 +74,14 @@ final class ModelManager: NSObject, ObservableObject {
               file: "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf",
               url: "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf",
               sizeGB: 17.7, template: "chatml", pcOnly: true),
+        .init(title: "Melody1437 35B-A3B", note: "Computer only. Qwen 3.6 35B retrained for roleplay, including adult roleplay. The most Chai-like.",
+              file: "Melody1437-35B-A3B-Q4_K_M.gguf",
+              url: "https://huggingface.co/ReadyArt/Melody1437-35B-A3B-GGUF/resolve/main/Melody1437-35B-A3B-Q4_K_M.gguf",
+              sizeGB: 21.7, template: "chatml", pcOnly: true),
+        .init(title: "Qwen 3.6 35B-A3B StyleTune", note: "Computer only. Qwen 3.6 35B with a fresher, less repetitive roleplay writing style. Just as smart.",
+              file: "Qwen3.6-35B-A3B-StyleTune.IQ4_XS.gguf",
+              url: "https://huggingface.co/mradermacher/Qwen3.6-35B-A3B-StyleTune-GGUF/resolve/main/Qwen3.6-35B-A3B-StyleTune.IQ4_XS.gguf",
+              sizeGB: 18.9, template: "chatml", pcOnly: true),
     ]
 
     private override init() {
