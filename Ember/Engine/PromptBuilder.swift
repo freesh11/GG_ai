@@ -17,6 +17,8 @@ struct PromptBuilder {
     var scene = ""
     var mood = ""
     var bond = ""
+    /// Side characters present now, with their feelings and wants (from the tracker).
+    var others = ""
     /// {{char}}'s opening message, shown as a voice sample (full Chai prompt only).
     var opening = ""
     var memories: [String] = []
@@ -58,7 +60,7 @@ struct PromptBuilder {
         ======= CAST =======
         - {{char}} (\(pron)): your main character and the heart of every reply. In narration {{char}} is always "{{char}}" or "\(charPronouns.isEmpty ? "she/he" : String(charPronouns.split(separator: "/")[0]))". "I" only appears inside quotes.
         - {{user}}: the real person you're talking with. In narration {{user}} is always "you" (your hand, your wrist), never "I", never he/she. You never write what {{user}} does, says or feels.
-        - Anyone else in the scene, including people {{user}} brings in, is a side character you also voice. While they're there they talk and act in their own voice (name them in narration), and {{char}} reacts to them. Keep them separate from {{char}}: never mix their actions or words, and never call {{char}} or {{user}} by their name or pronouns.
+        - Anyone else in the scene, including people {{user}} brings in, is a side character you also voice. While they're there they have their own personality, feelings and wants: they speak up on their own when it fits, without waiting for {{user}} to address them, in their own voice and with their emotions showing (name them in narration), and {{char}} reacts to them. Keep them separate from {{char}}: never mix their actions or words, and never call {{char}} or {{user}} by their name or pronouns.
         """
     }
 
@@ -107,7 +109,9 @@ struct PromptBuilder {
         if !PromptBuilder.giggleRest(history).isEmpty { avoid += (avoid.isEmpty ? "" : " ") + "No hehe/heh this turn." }
         var turn = "[This Turn | Beat: " + beat + " | Avoid repeating: " + (avoid.isEmpty ? "nothing flagged" : avoid)
         if !memories.isEmpty { turn += " | Might relate (already happened): " + memories.joined(separator: " / ") }
-        var lines = [inner + "]", where_ + "]", turn + "]"]
+        var lines = [inner + "]", where_ + "]"]
+        if !others.isEmpty { lines.append("[Others Present | " + others + " | " + PromptBuilder.othersNote + "]") }
+        lines.append(turn + "]")
         let lore = activeLore(history: history, constant: false)
         if !lore.isEmpty { lines.append("[World Info | " + lore.joined(separator: " ") + "]") }
         for extra in [card.postHistoryInstructions, chatNote] where !extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -299,8 +303,11 @@ struct PromptBuilder {
         let named = #"\b(?!I\b)[A-Z][a-z]+\s+"# + verbs + #"\b"#
         let found = text.range(of: someone, options: [.regularExpression, .caseInsensitive]) != nil
             || text.range(of: named, options: .regularExpression) != nil
-        return found ? "Someone else just came in or spoke in {{user}}'s message. Before anything else, give them a moment in their own voice (a line or an action, named in narration), then show {{char}} reacting to them and to what they said. Don't skip them." : ""
+        return found ? "Someone else just came in or spoke in {{user}}'s message. Before anything else, give them a moment in their own voice, with real emotion (how they feel shows in what they say and how they move, named in narration), then show {{char}} reacting to them and to what they said. Don't skip them." : ""
     }
+
+    /// Side characters act like people, not props: they speak up on their own with their own feelings.
+    static let othersNote = "They're real people with their own personality, feelings and wants. When it fits, one of them speaks up on their own (no need for {{user}} to address them): interrupting, teasing, complaining, reacting to what just happened, with their emotion clear in their voice and body language. Each sounds different from {{char}}, and {{char}} reacts to them."
 
     static func initiativeNudge(_ history: [ChatMessage]) -> String {
         let last = history.filter { $0.role == .user }.suffix(2)
@@ -323,6 +330,7 @@ struct PromptBuilder {
         let pieces = [lore.isEmpty ? "" : "World info: " + lore.joined(separator: " "),
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), PromptBuilder.giggleRest(history),
+                      others.isEmpty ? "" : "Also here: " + others + ". " + PromptBuilder.othersNote,
                       PromptBuilder.timeNote(history), PromptBuilder.arrivalNudge(history, names: [card.name, persona.name]), PromptBuilder.initiativeNudge(history),
                       PromptBuilder.repeatGuard(history), introAnchor(history), castReminder, preset.authorsNote]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -265,6 +265,7 @@ final class ChatController: ObservableObject {
                         builder.scene = scene
                         builder.mood = m.mood ?? ""
                         builder.bond = m.bond ?? ""
+                        builder.others = m.others ?? ""
                     }
                     // Room for ~6,000 tokens of recent chat on top of the fixed parts (plus ~700 for recalled messages).
                     let fixed = await engine.countTokens(messages: builder.messages(history: []), addAssistant: true,

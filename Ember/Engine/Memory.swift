@@ -35,6 +35,8 @@ struct ChatMemory: Codable {
     /// {{char}}'s current mood and where they stand with {{user}}, in words (tracked with the scene).
     var mood: String?
     var bond: String?
+    /// Side characters present right now, each with how they feel and what they want (tracked with the scene).
+    var others: String?
 
     struct StoredVector: Codable {
         var hash: UInt64
@@ -116,7 +118,8 @@ enum Memory {
     }
 
     /// The tracker's {"scene", "mood", "relationship"} answer (mood/relationship optional).
-    static func parseTracker(_ text: String) -> (scene: String, mood: String?, bond: String?)? {
+    /// `others` is "" when the tracker says nobody else is there, nil when it didn't say.
+    static func parseTracker(_ text: String) -> (scene: String, mood: String?, bond: String?, others: String?)? {
         guard let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close,
               let obj = try? JSONSerialization.jsonObject(with: Data(text[open...close].utf8)) as? [String: Any]
         else { return nil }
@@ -125,7 +128,9 @@ enum Memory {
             return String(v.prefix(500))
         }
         guard let scene = field("scene") else { return nil }
-        return (scene, field("mood"), field("relationship"))
+        var others = field("others")
+        if let o = others, o.lowercased().trimmingCharacters(in: .punctuationCharacters).hasPrefix("none") { others = "" }
+        return (scene, field("mood"), field("relationship"), others)
     }
 
     /// Most tokens the whole prompt may use: about 6,000 of recent chat on top of the fixed parts

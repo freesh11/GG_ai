@@ -52,6 +52,7 @@ final class MemoryKeeper {
             mem.scene = t.scene
             mem.mood = t.mood ?? mem.mood
             mem.bond = t.bond ?? mem.bond
+            if let o = t.others { mem.others = o.isEmpty ? nil : o }
             mem.sceneAfter = last.id
             save(mem, card.id)
         }
@@ -84,17 +85,18 @@ final class MemoryKeeper {
     }
 
     private func updateScene(_ chat: Chat, mem: ChatMemory, card: CharacterCard,
-                             store: DataStore) async -> (scene: String, mood: String?, bond: String?)? {
+                             store: DataStore) async -> (scene: String, mood: String?, bond: String?, others: String?)? {
         let user = store.settings.persona.name, char = card.name
         let recent = chat.messages.suffix(6).map {
             "\($0.role == .user ? user : char): \($0.text.count > 1200 ? String($0.text.suffix(1200)) : $0.text)"
         }.joined(separator: "\n\n")
         let system = """
         You track an ongoing roleplay between \(char) and \(user). Answer with one JSON object and nothing else:
-        {"scene": "...", "mood": "...", "relationship": "..."}
+        {"scene": "...", "mood": "...", "relationship": "...", "others": "..."}
         - scene: 1 to 3 short present-tense sentences about right now: where they are and what it's like there (time of day, weather or light, other people around, if known); each person's position and posture and what they're on (bed, couch, floor, chair...); how they're positioned relative to each other and any physical contact (whose hands are where); clothing that has changed; anything in their hands. Only physical facts the messages establish.
         - mood: how \(char) feels right now, in words, including mixed feelings and how strong each is, and which way it's heading (e.g. "mostly annoyed, a little hurt underneath, starting to soften"). No numbers or percentages.
         - relationship: how \(char) feels about \(user) overall, exactly in this shape: "Trust: ..., Affection: ..., Attraction: ..., Tension: ..." with a few words each, including which way it's moving (e.g. "Trust: growing, more than she admits, Affection: clearly fond, Attraction: there but hidden, Tension: low"). Changes slowly. No numbers.
+        - others: everyone else present in the scene right now besides \(char) and \(user) (people \(user) brought in count), separated by "; ", each as "Name (who they are): how they feel right now and what they want or are about to do" (e.g. "Mark (\(user)'s editor): frazzled and impatient, wants the article before Christmas, about to nag again"). Use their own personality from how they've acted. Write "none" if nobody else is there or everyone has left.
         Keep anything from the previous state the latest messages didn't change.
         """
         let about = String((card.personality.isEmpty ? card.description : card.personality).prefix(600))
@@ -105,6 +107,7 @@ final class MemoryKeeper {
         scene: \(mem.scene ?? "(none yet)")
         mood: \(mem.mood ?? "(none yet)")
         relationship: \(mem.bond ?? "(none yet)")
+        others: \(mem.others ?? "none")
 
         Latest messages:
         \(recent)
