@@ -43,7 +43,7 @@ struct ChatView: View {
     }
 
     private func content(card: CharacterCard, chat: Chat) -> some View {
-        VStack(spacing: 0) {
+        Group {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
@@ -89,20 +89,24 @@ struct ChatView: View {
                     if focused { scrollDown(proxy); controller.prewarm() }
                 }
                 .onAppear { scrollDown(proxy, animated: false) }
-            }
-
-            if let err = controller.errorMessage {
-                HStack(alignment: .top) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.scarlet)
-                    Text(err).font(.footnote)
-                    Spacer()
-                    Button { controller.errorMessage = nil } label: { Image(systemName: "xmark") }
+                // The composer floats: messages scroll behind it, and the last one still ends above it.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
+                        if let err = controller.errorMessage {
+                            HStack(alignment: .top) {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.scarlet)
+                                Text(err).font(.footnote)
+                                Spacer()
+                                Button { controller.errorMessage = nil } label: { Image(systemName: "xmark") }
+                            }
+                            .padding(12)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .padding(.horizontal, 12)
+                        }
+                        inputBar
+                    }
                 }
-                .padding(10)
-                .background(.ultraThinMaterial)
             }
-
-            inputBar
         }
         .background { SpaceBackground() }
         .toolbar(.hidden, for: .tabBar)
