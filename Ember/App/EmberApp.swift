@@ -41,7 +41,6 @@ struct RootView: View {
     @State private var unlocked = false
     @State private var tab = 0
     @State private var chatPath: [UUID] = []
-    @State private var keyboardUp = false
     @ObservedObject private var updater = AppUpdater.shared
 
     private var showChats: Bool { unlocked || store.settings.unlockCode.isEmpty }
@@ -72,14 +71,14 @@ struct RootView: View {
                 // An inset on the TabView doesn't reach the pages inside it, so the bar floats on top
                 // and each page makes its own room with `.tabBarRoom()`.
                 .overlay(alignment: .bottom) {
-                    // Out of the way inside a chat and while typing.
-                    if !(tab == 0 && !chatPath.isEmpty) && !keyboardUp {
+                    // Hidden inside a chat. While typing it stays put behind the keyboard instead of riding up on it;
+                    // no keyboard flag, because a flag missed its "hide" when the app locked and kept the bar gone.
+                    if !(tab == 0 && !chatPath.isEmpty) {
                         PillTabBar(tab: $tab, dot: updater.updateAvailable ? 2 : nil)
                             .offset(y: PillTabBar.homeIndicatorGap) // sink into the home-indicator strip
+                            .ignoresSafeArea(.keyboard)
                     }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
                 .preferredColorScheme(.dark)
                 .font(store.settings.appFont.font(.body))
                 .transition(.blurFade)
