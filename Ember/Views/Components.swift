@@ -129,6 +129,7 @@ struct CardPage<Content: View>: View {
                 .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
+        .tabBarRoom()
         .spaceBackground()
     }
 }

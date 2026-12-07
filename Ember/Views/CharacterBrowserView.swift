@@ -19,6 +19,9 @@ struct CharacterBrowserView: View {
             WebView(model: browser)
                 // As a tab, stop above the floating bar so the page bottom and the banner stay visible.
                 .ignoresSafeArea(edges: showDone ? .bottom : [])
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !showDone { Color.clear.frame(height: PillTabBar.room).allowsHitTesting(false) }
+                }
                 .overlay(alignment: .top) {
                     if browser.loading { ProgressView(value: browser.progress).tint(Theme.scarlet) }
                 }

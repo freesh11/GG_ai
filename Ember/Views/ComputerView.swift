@@ -28,6 +28,7 @@ struct ComputerView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .tabBarRoom()
         .refreshable { await check(now: true) }
         .task(id: link) { await check(now: false) }
         .task(id: link) { await watchPC() }

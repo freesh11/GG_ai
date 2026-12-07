@@ -44,12 +44,6 @@ struct RootView: View {
     @State private var keyboardUp = false
     @ObservedObject private var updater = AppUpdater.shared
 
-    /// How far the bar can drop into the bottom safe area and still clear the home indicator (0 on Home-button phones).
-    private static var homeIndicatorGap: CGFloat {
-        let window = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow
-        return max(0, (window?.safeAreaInsets.bottom ?? 0) - 20)
-    }
-
     private var showChats: Bool { unlocked || store.settings.unlockCode.isEmpty }
 
     var body: some View {
@@ -75,14 +69,13 @@ struct RootView: View {
                         .toolbar(.hidden, for: .tabBar)
                         .tag(2)
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                // An inset on the TabView doesn't reach the pages inside it, so the bar floats on top
+                // and each page makes its own room with `.tabBarRoom()`.
+                .overlay(alignment: .bottom) {
                     // Out of the way inside a chat and while typing.
                     if !(tab == 0 && !chatPath.isEmpty) && !keyboardUp {
                         PillTabBar(tab: $tab, dot: updater.updateAvailable ? 2 : nil)
-                            // Sink into the home-indicator strip; negative padding keeps content's inset in step.
-                            .padding(.bottom, -Self.homeIndicatorGap)
-                            // Extra room so the last thing on every page scrolls clear above the bar (padding is see-through to taps).
-                            .padding(.top, 24)
+                            .offset(y: PillTabBar.homeIndicatorGap) // sink into the home-indicator strip
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
@@ -138,6 +131,15 @@ struct PillTabBar: View {
     /// Tab that gets a small dot (an update is waiting in Settings).
     var dot: Int? = nil
 
+    /// How far the bar can drop into the bottom safe area and still clear the home indicator (0 on Home-button phones).
+    static var homeIndicatorGap: CGFloat {
+        let window = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow
+        return max(0, (window?.safeAreaInsets.bottom ?? 0) - 20)
+    }
+
+    /// Space a page leaves at its bottom so its last item ends above the bar: bar height (62) less the sink, plus a gap.
+    static var room: CGFloat { 62 - homeIndicatorGap + 20 }
+
     private static let items: [(tag: Int, title: String, icon: String)] = [
         (0, "Chats", "bubble.left.and.bubble.right.fill"), (3, "Discover", "safari"),
         (4, "Computer", "desktopcomputer"), (1, "Models", "cpu"), (2, "Settings", "slider.horizontal.3"),
@@ -171,5 +173,14 @@ struct PillTabBar: View {
         .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
         .padding(.horizontal, 16)
+    }
+}
+
+extension View {
+    /// Lets a page scroll its last item clear of the floating tab bar.
+    func tabBarRoom() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: PillTabBar.room).allowsHitTesting(false)
+        }
     }
 }

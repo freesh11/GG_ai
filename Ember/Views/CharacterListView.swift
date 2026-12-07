@@ -84,6 +84,7 @@ struct CharacterListView: View {
                 }
             }
             .listRowSpacing(10)
+            .tabBarRoom()
             .overlay {
                 if store.characters.isEmpty {
                     ContentUnavailableView {
