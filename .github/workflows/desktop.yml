@@ -20,7 +20,12 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build
-        run: dotnet build desktop/SystemHelper/SystemHelper.csproj -c Release -o out
+        # The run number is the build number: System Helper compares it with version.txt to update itself.
+        run: dotnet build desktop/SystemHelper/SystemHelper.csproj -c Release -o out -p:Version=1.0.${{ github.run_number }}
+
+      - name: Version file
+        shell: bash
+        run: echo "${{ github.run_number }}" > out/version.txt
 
       # Ship a known-good engine with the app, so it never depends on llama.cpp's newest release having its files.
       - name: Bundle the engine
@@ -43,6 +48,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete desktop --yes --cleanup-tag || true
-          gh release create desktop out/SystemHelper.exe out/engine.zip --latest=false \
+          gh release create desktop out/SystemHelper.exe out/engine.zip out/version.txt --latest=false \
             --title "System Helper (Windows)" \
             --notes "Build ${{ github.run_number }}, from ${GITHUB_SHA::7}. Download SystemHelper.exe and run it once; it then starts by itself when you sign in. If Windows says it protected your PC, choose More info › Run anyway."

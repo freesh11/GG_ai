@@ -68,6 +68,7 @@ struct ComputerView: View {
                 if !pc.error.isEmpty {
                     Text(pc.error).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
+                helperRow(pc)
                 Divider().overlay(Theme.cardBorder)
                 Text("Other models").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(ModelManager.suggestions.filter { ComputerControl.base($0.file) != ComputerControl.base(pc.current) }) { m in
@@ -82,6 +83,42 @@ struct ComputerView: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .computerCard()
+    }
+
+    /// System Helper's version, with an update button when GitHub has a newer build.
+    @ViewBuilder private func helperRow(_ pc: PCState) -> some View {
+        if pc.updating == true {
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Updating System Helper… your PC reconnects in a moment.").font(.footnote).foregroundStyle(.secondary)
+            }
+        } else if pc.updateAvailable, let latest = pc.latest {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("PC app update").font(.subheadline.weight(.medium))
+                    Text("Build \(latest) is out (your PC has \(pc.version ?? 0)).").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Update") { updateHelper() }
+                    .buttonStyle(.borderedProminent).tint(Theme.violet).controlSize(.small)
+            }
+            .padding(12)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else if let v = pc.version, v > 0 {
+            Text("System Helper build \(v) · up to date").font(.caption).foregroundStyle(.secondary)
+        } else if pc.version == nil {
+            Text("Update System Helper on your PC by hand once; after that you can update it from here.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func updateHelper() {
+        let l = link
+        Task {
+            do { try await ComputerControl.updateHelper(l) } catch { pcError = error.localizedDescription }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            pc = try? await ComputerControl.state(l)
+        }
     }
 
     private func progress(_ d: PCState.Download) -> some View {
@@ -175,7 +212,7 @@ struct ComputerView: View {
                     if pc == nil { pcError = error.localizedDescription }
                 }
             }
-            let busy = pc.map { $0.downloading != nil || !$0.ready } ?? false
+            let busy = pc.map { $0.downloading != nil || !$0.ready || $0.updating == true } ?? false
             try? await Task.sleep(nanoseconds: busy ? 1_000_000_000 : 4_000_000_000)
         }
     }

@@ -13,6 +13,11 @@ struct PCState: Decodable, Equatable {
     let context: Int
     let compact: Bool
     let gpu: Bool
+    /// System Helper's build, the newest one on GitHub, and whether it's updating itself (nil on older versions).
+    let version: Int?
+    let latest: Int?
+    let updating: Bool?
+    var updateAvailable: Bool { (version ?? 0) > 0 && (latest ?? 0) > (version ?? 0) }
 }
 
 /// Remote control for System Helper (its port 8766, with the same key as the engine).
@@ -34,6 +39,11 @@ enum ComputerControl {
     /// Runs one of the phone's models on the PC; the PC downloads it first if it doesn't have it.
     static func use(_ m: SuggestedModel, link: ComputerLink) async throws {
         _ = try await call("use", link: link, body: ["title": m.title, "file": m.file, "url": m.url, "template": m.template])
+    }
+
+    /// System Helper downloads its newest build from GitHub and restarts itself.
+    static func updateHelper(_ link: ComputerLink) async throws {
+        _ = try await call("update", link: link, body: [:])
     }
 
     static func cancelDownload(_ link: ComputerLink) async throws {

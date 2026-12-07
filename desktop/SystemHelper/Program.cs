@@ -12,6 +12,8 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -29,6 +31,9 @@ namespace SystemHelper
         static void Main(string[] args)
         {
             var show = new EventWaitHandle(false, EventResetMode.AutoReset, "SystemHelper.Show");
+            int after = Array.IndexOf(args, "--after-update");
+            if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out int oldPid))
+                try { Process.GetProcessById(oldPid).WaitForExit(20_000); } catch { } // already gone
             using (new Mutex(true, "SystemHelper.SingleInstance", out bool first))
             {
                 if (!first) { show.Set(); return; } // already running: just open its window
@@ -157,6 +162,13 @@ namespace SystemHelper
         };
 
         public readonly Config Cfg;
+        /// This copy's build number (the GitHub Actions run that built it; 0 for a local build).
+        public static readonly int Build = Assembly.GetExecutingAssembly().GetName().Version.Build;
+        const string ReleaseUrl = "https://github.com/freesh11/GG_ai/releases/download/desktop/";
+        public volatile int LatestBuild;
+        public volatile bool Updating;
+        System.Threading.Timer updateCheck;
+
         public event Action StatusChanged;
         public string Status { get; private set; } = "Idle";
 
@@ -205,9 +217,61 @@ namespace SystemHelper
             new Thread(() => { while (true) { show.WaitOne(); ui.Post(_ => ShowWindow(), null); } }) { IsBackground = true }.Start();
 
             StartFinder();
+            try { File.Delete(Path.Combine(Home, "SystemHelper.exe.old")); } catch { } // left by the last update
+            updateCheck = new System.Threading.Timer(async _ => await CheckForUpdate(), null, 20_000, 6 * 3600 * 1000);
             if (!background || Cfg.Model == "") ShowWindow();
             if (Cfg.Model != "") _ = StartAsync();
         }
+
+        // MARK: Updates
+
+        /// Asks GitHub which build the "desktop" release has.
+        public async Task CheckForUpdate()
+        {
+            try
+            {
+                var req = new HttpRequestMessage(HttpMethod.Get, ReleaseUrl + "version.txt");
+                req.Headers.UserAgent.ParseAdd("SystemHelper");
+                using (var r = await probe.SendAsync(req))
+                    if (r.IsSuccessStatusCode && int.TryParse((await r.Content.ReadAsStringAsync()).Trim(), out int latest)) LatestBuild = latest;
+                ui.Post(_ => StatusChanged?.Invoke(), null);
+            }
+            catch (Exception ex) { Log("Update check failed: " + ex.Message); }
+        }
+
+        /// Downloads the newest build, swaps it in (a running exe can be renamed but not overwritten) and restarts.
+        public async Task UpdateAsync()
+        {
+            if (Updating) return;
+            await CheckForUpdate();
+            if (LatestBuild <= Build) return;
+            Updating = true;
+            SetStatus("Updating System Helper…");
+            string target = Path.Combine(Home, "SystemHelper.exe"), fresh = target + ".new", old = target + ".old";
+            try
+            {
+                try { File.Delete(fresh + ".part"); } catch { } // never resume an older download
+                await Download(ReleaseUrl + "SystemHelper.exe", fresh, "Updating System Helper", CancellationToken.None, track: false);
+                if (new FileInfo(fresh).Length < 50_000) throw new Exception("the download was incomplete");
+                try { File.Delete(old); } catch { }
+                if (File.Exists(target)) File.Move(target, old);
+                File.Move(fresh, target);
+                Log("Updated to build " + LatestBuild + "; restarting");
+                Process.Start(new ProcessStartInfo(target, "--background --after-update " + Process.GetCurrentProcess().Id) { UseShellExecute = false });
+                Quit();
+            }
+            catch (Exception ex)
+            {
+                try { if (!File.Exists(target) && File.Exists(old)) File.Move(old, target); } catch { }
+                Updating = false;
+                Log("Update failed: " + ex);
+                SetStatus("Update failed: " + ex.Message);
+            }
+        }
+
+        public bool IsReady => ready && server != null;
+        public string Error => lastError;
+        public (string file, long done, long total) Downloading => (dlFile, Interlocked.Read(ref dlDone), Interlocked.Read(ref dlTotal));
 
         public void ShowWindow()
         {
@@ -621,6 +685,7 @@ namespace SystemHelper
                     }
                     else if (!authed) { code = 401; body = "{\"error\":\"Wrong key.\"}"; }
                     else if (path.StartsWith("/state")) body = StateJson();
+                    else if (path.StartsWith("/update")) { ui.Post(async _ => await UpdateAsync(), null); body = "{}"; }
                     else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);
                     else if (path.StartsWith("/settings")) (code, body) = SettingsFromPhone(input);
                     else if (path.StartsWith("/embed")) (code, body) = Embed(input);
@@ -667,7 +732,8 @@ namespace SystemHelper
             return "{" +
                 $"\"current\":\"{Json(Path.GetFileName(Cfg.Model))}\",\"title\":\"{Json(Title())}\",\"ready\":{B(ready && server != null)}," +
                 $"\"status\":\"{Json(Status)}\",\"error\":\"{Json(lastError)}\",\"downloading\":{downloading}," +
-                $"\"downloaded\":[{string.Join(",", have)}],\"context\":{Cfg.Context},\"compact\":{B(Cfg.Compact)},\"gpu\":{B(Cfg.Gpu)}" +
+                $"\"downloaded\":[{string.Join(",", have)}],\"context\":{Cfg.Context},\"compact\":{B(Cfg.Compact)},\"gpu\":{B(Cfg.Gpu)}," +
+                $"\"version\":{Build},\"latest\":{LatestBuild},\"updating\":{B(Updating)}" +
                 "}";
         }
 
@@ -784,62 +850,156 @@ namespace SystemHelper
 
     class MainForm : Form
     {
-        readonly Helper helper;
-        readonly ComboBox models = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
-        readonly Label status = new Label { AutoSize = true, MaximumSize = new Size(400, 0) };
-        readonly TextBox address = new TextBox { ReadOnly = true, Width = 300, Font = new Font("Consolas", 14) };
-        readonly TextBox key = new TextBox { ReadOnly = true, Width = 300, Font = new Font("Consolas", 14) };
+        static readonly Color Bg = Color.FromArgb(20, 21, 25), CardBg = Color.FromArgb(30, 32, 38), Input = Color.FromArgb(40, 43, 51),
+            Line = Color.FromArgb(52, 56, 66), Ink = Color.FromArgb(232, 233, 238), Dim = Color.FromArgb(150, 154, 168),
+            Accent = Color.FromArgb(139, 124, 246), Good = Color.FromArgb(74, 222, 128), Busy = Color.FromArgb(251, 191, 36),
+            Bad = Color.FromArgb(248, 113, 113);
+        const int W = 420; // card width
         const string OwnFile = "My own .gguf file…";
+
+        readonly Helper helper;
+        readonly FlowLayoutPanel root = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        readonly Label dot = new Label { AutoSize = true, Text = "●", Font = new Font("Segoe UI", 13f), Margin = new Padding(0, 0, 6, 0) };
+        readonly Label status = new Label { AutoSize = true, MaximumSize = new Size(W - 70, 0), Font = new Font("Segoe UI Semibold", 10.5f), Margin = new Padding(0, 3, 0, 0) };
+        readonly Panel track = new Panel { Width = W - 32, Height = 4, BackColor = Line, Margin = new Padding(0, 12, 0, 0), Visible = false };
+        readonly Panel fill = new Panel { Height = 4, Width = 0, BackColor = Accent };
+        readonly Label progress = new Label { AutoSize = true, ForeColor = Dim, Margin = new Padding(0, 6, 0, 0), Visible = false };
+        readonly ComboBox models = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = W - 32, BackColor = Input, ForeColor = Ink, Margin = new Padding(0, 0, 0, 10) };
+        readonly Label address = Mono(), key = Mono();
+        readonly Label updateText = new Label { AutoSize = true, ForeColor = Dim, Margin = new Padding(0, 6, 0, 0) };
+        readonly Button updateButton;
+        readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 500 };
+
+        static Label Mono() => new Label { AutoSize = true, Font = new Font("Consolas", 12f), ForeColor = Color.White, Margin = new Padding(0, 0, 10, 0) };
+
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         public MainForm(Helper helper)
         {
             this.helper = helper;
             Text = "System Helper";
             Icon = SystemIcons.Application;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            Font = new Font("Segoe UI", 9.75f);
+            BackColor = Bg;
+            ForeColor = Ink;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            Padding = new Padding(16);
+            Padding = new Padding(20, 16, 20, 18);
+            Controls.Add(root);
 
-            var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
-            Controls.Add(flow);
-            Label Heading(string t) => new Label { Text = t, AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(0, 10, 0, 4) };
+            // Header
+            var header = Row();
+            header.Controls.Add(new Label { Text = "System Helper", AutoSize = true, Font = new Font("Segoe UI Semibold", 15f), Margin = new Padding(0, 0, 0, 8) });
+            root.Controls.Add(header);
 
-            flow.Controls.Add(Heading("Phone setup"));
-            flow.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(400, 0),
-                Text = "Your phone finds this PC by itself on the same Wi-Fi after you unlock it. While this window is open it can also pick up the key. To set it up by hand: Settings › Computer on the phone, then type these in." });
-            flow.Controls.Add(new Label { Text = "Address", AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
-            flow.Controls.Add(address);
-            flow.Controls.Add(new Label { Text = "Key", AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
-            flow.Controls.Add(key);
+            // Status
+            var statusCard = Card(null);
+            var line = Row();
+            line.Controls.Add(dot);
+            line.Controls.Add(status);
+            statusCard.Controls.Add(line);
+            track.Controls.Add(fill);
+            statusCard.Controls.Add(track);
+            statusCard.Controls.Add(progress);
 
-            flow.Controls.Add(Heading("Model"));
-            flow.Controls.Add(models);
-            flow.Controls.Add(status);
+            // Model
+            var modelCard = Card("Model");
+            modelCard.Controls.Add(models);
+            var modelButtons = Row();
+            modelButtons.Controls.Add(Btn("Use this model", true, UseModel));
+            modelButtons.Controls.Add(Btn("Restart", false, async () => await helper.StartAsync()));
+            modelCard.Controls.Add(modelButtons);
 
-            var autostart = new CheckBox { Text = "Start when I sign in", AutoSize = true, Checked = helper.Cfg.AutoStart, Margin = new Padding(0, 10, 0, 0) };
+            // Phone
+            var phoneCard = Card("Phone");
+            phoneCard.Controls.Add(Hint("Your phone finds this PC by itself on the same Wi-Fi after you unlock it. To set it up by hand, enter these in Settings › Computer."));
+            phoneCard.Controls.Add(Field("Address", address));
+            phoneCard.Controls.Add(Field("Key", key));
+            phoneCard.Controls.Add(Link("Phone can't connect? Allow it through the firewall", helper.AllowThroughFirewall));
+
+            // App
+            var appCard = Card("App");
+            var autostart = new CheckBox { Text = "Start when I sign in", AutoSize = true, Checked = helper.Cfg.AutoStart, ForeColor = Ink, Margin = new Padding(0, 0, 0, 6) };
             autostart.CheckedChanged += (s, e) => helper.SetAutoStart(autostart.Checked);
-            flow.Controls.Add(autostart);
+            appCard.Controls.Add(autostart);
+            var updateRow = Row();
+            updateRow.Controls.Add(updateText);
+            updateButton = Btn("Update now", true, async () => await helper.UpdateAsync());
+            updateRow.Controls.Add(updateButton);
+            appCard.Controls.Add(updateRow);
+            var links = Row();
+            links.Controls.Add(Link("Check for updates", async () => { updateText.Text = "Checking…"; await helper.CheckForUpdate(); Refresh2(); }));
+            links.Controls.Add(Link("Open log", () => { if (File.Exists(Helper.LogPath)) Process.Start("notepad.exe", "\"" + Helper.LogPath + "\""); }));
+            appCard.Controls.Add(links);
 
-            var buttons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 12, 0, 0) };
-            Button Btn(string t, Action a) { var b = new Button { Text = t, AutoSize = true }; b.Click += (s, e) => a(); buttons.Controls.Add(b); return b; }
-            AcceptButton = Btn("Use this model", UseModel);
-            Btn("Phone can't connect", helper.AllowThroughFirewall);
-            Btn("Open log", () => { if (File.Exists(Helper.LogPath)) Process.Start("notepad.exe", "\"" + Helper.LogPath + "\""); });
-            flow.Controls.Add(buttons);
-
-            helper.StatusChanged += () => status.Text = helper.Status;
+            helper.StatusChanged += Refresh2;
+            tick.Tick += (s, e) => Refresh2();
             Fill();
         }
+
+        // MARK: Building blocks
+
+        FlowLayoutPanel Card(string title)
+        {
+            if (title != null)
+                root.Controls.Add(new Label { Text = title.ToUpperInvariant(), AutoSize = true, ForeColor = Dim,
+                                             Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(2, 14, 0, 6) });
+            var card = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(W, 0), MaximumSize = new Size(W, 0), BackColor = CardBg,
+                Padding = new Padding(16, 14, 16, 14), Margin = new Padding(0),
+            };
+            root.Controls.Add(card);
+            return card;
+        }
+
+        static FlowLayoutPanel Row() => new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, Margin = new Padding(0) };
+
+        static Label Hint(string text) => new Label { Text = text, AutoSize = true, MaximumSize = new Size(W - 32, 0), ForeColor = Dim, Margin = new Padding(0, 0, 0, 10) };
+
+        Control Field(string name, Label value)
+        {
+            var row = Row();
+            row.Margin = new Padding(0, 0, 0, 8);
+            row.Controls.Add(new Label { Text = name, AutoSize = false, Width = 64, ForeColor = Dim, Margin = new Padding(0, 4, 0, 0) });
+            row.Controls.Add(value);
+            row.Controls.Add(Link("Copy", () => { if (value.Text != "") Clipboard.SetText(value.Text); }));
+            return row;
+        }
+
+        Button Btn(string text, bool primary, Action click)
+        {
+            var b = new Button
+            {
+                Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+                BackColor = primary ? Accent : Input, ForeColor = Color.White, Padding = new Padding(10, 3, 10, 3), Margin = new Padding(0, 0, 8, 0),
+            };
+            b.FlatAppearance.BorderSize = 0;
+            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(156, 143, 248) : Line;
+            b.Click += (s, e) => click();
+            return b;
+        }
+
+        static LinkLabel Link(string text, Action click)
+        {
+            var l = new LinkLabel
+            {
+                Text = text, AutoSize = true, LinkColor = Accent, ActiveLinkColor = Color.White, VisitedLinkColor = Accent,
+                LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(0, 4, 14, 0),
+            };
+            l.LinkClicked += (s, e) => click();
+            return l;
+        }
+
+        // MARK: Live state
 
         /// Also called when the phone switches the model.
         public void Fill()
         {
-            address.Text = helper.Address;
-            key.Text = helper.Cfg.Key;
-            status.Text = helper.Status;
             models.Items.Clear();
             models.Items.AddRange(Helper.Catalog);
             models.Items.Add(OwnFile);
@@ -851,6 +1011,31 @@ namespace SystemHelper
                 models.SelectedIndex = 0;
             }
             else models.SelectedIndex = 0;
+            Refresh2();
+        }
+
+        void Refresh2()
+        {
+            if (IsDisposed) return;
+            address.Text = helper.Address;
+            key.Text = helper.Cfg.Key;
+            status.Text = helper.Status;
+            var d = helper.Downloading;
+            dot.ForeColor = helper.Error != "" || helper.Status.StartsWith("Problem") || helper.Status.StartsWith("Update failed") ? Bad
+                : helper.IsReady && d.file == "" ? Good : Busy;
+            bool downloading = d.file != "" && d.total > 0;
+            track.Visible = progress.Visible = downloading;
+            if (downloading)
+            {
+                fill.Width = (int)(track.Width * Math.Min(1.0, (double)d.done / d.total));
+                progress.Text = $"{d.done / 1e9:0.0} of {d.total / 1e9:0.0} GB";
+            }
+            bool newer = Helper.Build > 0 && helper.LatestBuild > Helper.Build;
+            updateText.Text = helper.Updating ? "Updating… System Helper restarts by itself."
+                : Helper.Build == 0 ? "Development build"
+                : newer ? $"Build {helper.LatestBuild} is available (you have {Helper.Build})."
+                : $"Up to date · build {Helper.Build}";
+            updateButton.Visible = newer && !helper.Updating;
         }
 
         async void UseModel()
@@ -873,11 +1058,19 @@ namespace SystemHelper
             await helper.StartAsync();
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            int on = 1; // dark title bar (Windows 10 20H1 and newer; ignored elsewhere)
+            try { DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int)); } catch { }
+        }
+
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
             helper.PairingOpen = Visible;
-            if (Visible) address.Text = helper.Address; // Wi-Fi may have changed
+            tick.Enabled = Visible;
+            if (Visible) Refresh2(); // Wi-Fi may have changed
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
