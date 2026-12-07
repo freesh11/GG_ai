@@ -379,7 +379,7 @@ struct PromptBuilder {
 
     /// Cleans up a finished reply.
     func clean(_ raw: String, trim: Bool) -> String {
-        var t = raw
+        var t = TextUtil.stripThink(raw)
         // Drop a leading "Name:" the model sometimes adds.
         for prefix in ["\(card.name):", "\(card.name) :"] where t.trimmingCharacters(in: .whitespaces).hasPrefix(prefix) {
             t = String(t.trimmingCharacters(in: .whitespaces).dropFirst(prefix.count))

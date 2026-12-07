@@ -46,6 +46,14 @@ enum TextUtil {
         return hold > 0 ? String(text.dropLast(hold)) : text
     }
 
+    /// Removes Qwen-style <think>…</think> sections (and an unfinished one) so they never show in the chat.
+    static func stripThink(_ text: String) -> String {
+        var t = text.replacingOccurrences(of: #"<think>[\s\S]*?</think>"#, with: "", options: .regularExpression)
+        if let open = t.range(of: "<think>") { t = String(t[..<open.lowerBound]) } // still thinking: hide the rest
+        t = t.replacingOccurrences(of: "</think>", with: "")
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Chai style: a reply never ends on a question to the user. Drops the final sentence if it's a question,
     /// keeping the quote and action marks balanced; leaves the reply alone if little would be left.
     static func dropClosingQuestion(_ text: String) -> String {

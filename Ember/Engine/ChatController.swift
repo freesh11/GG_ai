@@ -316,7 +316,7 @@ final class ChatController: ObservableObject {
                     Task { @MainActor in
                         guard let self else { return }
                         if self.status != nil { self.status = nil }
-                        if stream { self.streamingText = text }
+                        if stream { self.streamingText = TextUtil.stripThink(text) }
                     }
                 }
                 status = nil

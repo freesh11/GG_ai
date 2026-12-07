@@ -89,7 +89,11 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
         guard let formatted = format(messages, addAssistant: true) else { throw EngineError.templateFailed }
         // Qwen 3 models write a long <think> section first; this empty one is their official "answer directly" switch.
         // Qwen-based tunes (Melody1437...) don't say "qwen3" in their name, so their chat template decides too.
-        let thinks = locked { modelName.lowercased().contains("qwen3") || (template ?? "").contains("enable_thinking") }
+        // Every Qwen 3.x-based model thinks by default, including tunes whose names don't say "qwen" (Melody1437).
+        let thinks = locked {
+            let n = modelName.lowercased()
+            return n.contains("qwen3") || n.contains("-a3b") || (template ?? "").contains("think")
+        }
         let skipThinking = thinks ? "<think>\n\n</think>\n\n" : ""
         let body: [String: Any] = [
             "prompt": formatted + skipThinking + prefill, "stream": true, "cache_prompt": true,
