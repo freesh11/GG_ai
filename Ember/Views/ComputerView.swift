@@ -72,7 +72,7 @@ struct ComputerView: View {
                 helperRow(pc)
                 Divider().overlay(Theme.cardBorder)
                 Text("Other models").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(ModelManager.suggestions.filter { ComputerControl.base($0.file) != ComputerControl.base(pc.current) }) { m in
+                ForEach(pcModels(pc)) { m in
                     modelRow(m, pc)
                 }
             } else if let pcError {
@@ -140,6 +140,22 @@ struct ComputerView: View {
         }
         .padding(14)
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// What the PC can switch to: everything already in its models folder (phone models and your own .gguf files
+    /// included), then the computer-only downloads. Phone-sized models aren't offered for download here.
+    private func pcModels(_ pc: PCState) -> [SuggestedModel] {
+        let current = ComputerControl.base(pc.current)
+        let onPC = Set(pc.downloaded.map(ComputerControl.base))
+        let known = ModelManager.suggestions
+        let have = known.filter { onPC.contains(ComputerControl.base($0.file)) }
+        let custom = pc.downloaded.filter { f in !known.contains { ComputerControl.base($0.file) == ComputerControl.base(f) } }.map { f in
+            // shortcut: the PC only accepts an https link, even for a file it already has; it never downloads one it has.
+            SuggestedModel(title: f.hasSuffix(".gguf") ? String(f.dropLast(5)) : f, note: "Your own file on the PC.",
+                           file: f, url: "https://huggingface.co/", sizeGB: 0, template: "", pcOnly: true)
+        }
+        let offers = known.filter { $0.pcOnly && !onPC.contains(ComputerControl.base($0.file)) }
+        return (have + custom + offers).filter { ComputerControl.base($0.file) != current }
     }
 
     private func modelRow(_ m: SuggestedModel, _ pc: PCState) -> some View {
