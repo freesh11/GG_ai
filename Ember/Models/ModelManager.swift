@@ -88,9 +88,9 @@ final class ModelManager: NSObject, ObservableObject {
               url: "https://huggingface.co/mradermacher/Qwen3.6-35B-A3B-StyleTune-GGUF/resolve/main/Qwen3.6-35B-A3B-StyleTune.IQ4_XS.gguf",
               sizeGB: 18.9, template: "chatml", pcOnly: true),
         // No template: the PC must keep Gemma 4's own (a forced ChatML would break it); the phone formats it itself.
-        .init(title: "Gemma 4 26B-A4B StyleTune V2", note: "Computer only. Google's Gemma 4 with a fresher, less clichéd roleplay style (52% fewer clichés). Fast: only 4B works at a time. Not uncensored.",
-              file: "Gemma-4-26B-A4B-StyleTune-V2.i1-Q5_K_M.gguf",
-              url: "https://huggingface.co/mradermacher/Gemma-4-26B-A4B-StyleTune-V2-i1-GGUF/resolve/main/Gemma-4-26B-A4B-StyleTune-V2.i1-Q5_K_M.gguf",
+        .init(title: "Gemma 4 26B-A4B StyleTune V2 · uncensored", note: "Computer only. Google's Gemma 4 with refusals removed (heretic) and a fresher, less clichéd roleplay style. Fast: only 4B works at a time.",
+              file: "gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf",
+              url: "https://huggingface.co/mradermacher/gemma-4-26b-a4b-heretic-styletune-v2-head-i1-GGUF/resolve/main/gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf",
               sizeGB: 19.6, template: "", pcOnly: true),
     ]
 
