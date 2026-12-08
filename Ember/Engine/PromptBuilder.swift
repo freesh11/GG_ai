@@ -308,7 +308,7 @@ struct PromptBuilder {
         let found = text.range(of: someone, options: [.regularExpression, .caseInsensitive]) != nil
             || text.range(of: leading, options: [.regularExpression, .caseInsensitive]) != nil
             || text.range(of: named, options: .regularExpression) != nil
-        return found ? "Someone else just came in or spoke in {{user}}'s message. Before anything else, give them a moment in their own voice, with real emotion (how they feel shows in what they say and how they move, named in narration), then show {{char}} reacting to them and to what they said. Don't skip them." : ""
+        return found ? "Someone else just came in or spoke in {{user}}'s message. Before anything else, give them a quick spoken line in their own voice, with real emotion (plus a few-word *action* naming them if it helps), then show {{char}} reacting to them and to what they said. Don't skip them." : ""
     }
 
     /// {{user}} talks to a side character ("*turns to dad* how was work?", "Mark, relax"): without this the model
@@ -337,11 +337,11 @@ struct PromptBuilder {
     }
 
     private static func addressLine(_ who: String) -> String {
-        "{{user}} is talking to \(who) this turn, not just {{char}}: \(who) answers first, in their own voice and mood, and actually responds to what {{user}} said or did. {{char}} can react after, briefly, but doesn't take over the reply."
+        "{{user}} is talking to \(who) this turn, not just {{char}}: \(who) answers first, out loud, in their own voice and mood, and actually responds to what {{user}} said or did. {{char}} can react after, briefly, but doesn't take over the reply."
     }
 
     /// Side characters act like people, not props: they speak up on their own with their own feelings.
-    static let othersNote = "They're real people with their own personality, feelings and wants. When it fits, one of them speaks up on their own (no need for {{user}} to address them): interrupting, teasing, complaining, reacting to what just happened, with their emotion clear in their voice and body language. Each sounds different from {{char}}, and {{char}} reacts to them."
+    static let othersNote = "They're real people with their own personality, feelings and wants. When it fits, one of them speaks up on their own (no need for {{user}} to address them): interrupting, teasing, complaining, reacting to what just happened, with their emotion clear in how they talk. Keep it to a quick spoken line, not a description of them. Each sounds different from {{char}}, and {{char}} reacts to them."
 
     static func initiativeNudge(_ history: [ChatMessage]) -> String {
         let last = history.filter { $0.role == .user }.suffix(2)

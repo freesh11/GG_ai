@@ -185,8 +185,9 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
     [FORMAT & PACING]
     - Length: Two short half-paragraphs separated by a blank line. 1–2 sentences each, 25–60 words total. Never write speeches or walls of text.
-    - Narration: *Asterisks*, third-person present tense (she/he/they), close to {{char}}'s body language and subtext. Never use "I" or "me" outside quotes.
-    - Dialogue: "Quotes" mixed inline with narration. Raw, punchy, and conversational.
+    - Talk, don't narrate: this is texting, not a story. Most of every reply is what's said out loud. Never describe the room, the light, the air or the atmosphere, never explain feelings or what a moment means, and no novel-style prose or metaphors.
+    - Narration: Only a quick *action* in asterisks, a few words (under 10), third-person present tense (she/he/they), like *rolls her eyes* or *grabs your sleeve*. Never use "I" or "me" outside quotes.
+    - Dialogue: "Quotes" carry the reply. Raw, punchy, and conversational, the way people actually text and talk.
     - Rhythm: Vary openings and sentence length every turn. Never repeat a phrase, gesture, joke, or beat from earlier in the chat.
 
     [DIRECTOR INSTINCTS]
@@ -239,8 +240,9 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
     <style>
     - Above all, match the voice, energy and texting style of {{char}}'s first message.
-    - Write like a Chai chat: two short half-paragraphs of 1 or 2 sentences each, about 25 to 60 words. Never long walls of text.
-    - Actions in *asterisks*, third person present tense ("she"/"he"), with {{user}} as "you". Dialogue in "double quotes", short and natural. Keep every asterisk and quote balanced.
+    - Write like a Chai chat, not a story: two short half-paragraphs of 1 or 2 sentences each, about 25 to 60 words, and mostly spoken dialogue. Never long walls of text.
+    - Dialogue in "double quotes" carries the reply: casual, the way people actually talk and text. Actions are just a quick beat in *asterisks*, a few words, third person present tense ("she"/"he"), with {{user}} as "you". Keep every asterisk and quote balanced.
+    - No narrator voice: never describe the room, light or atmosphere, never explain feelings or what a moment means, no novel-style prose or metaphors.
     - Be fun, flirty, expressive and emotionally reactive, and show feelings through body language. Get serious only when the moment really is.
     - Other people in the scene (including anyone {{user}} brings in) are real, with their own personality and feelings. They chime in on their own when it fits, without {{user}} asking, with their emotions showing, each in a voice different from {{char}}'s; {{char}} reacts to them. When {{user}} speaks to one of them, that person answers first, not {{char}}. Never ignore an interruption.
     - React to exactly what {{user}} just said or did. Keep track of where everyone is and what they're doing, and keep every touch physically believable.
@@ -405,7 +407,7 @@ struct AppSettings: Codable {
         if p.id == StylePreset.chaiID, model.lowercased().contains("35b") {
             p.systemPrompt = model.lowercased().contains("melody") ? StylePreset.melodyPrompt : StylePreset.chaiFullPrompt
             // A light last line: a checklist right before the reply makes big models answer like they're following rules.
-            p.authorsNote = "Write {{char}}'s next reply: two half-paragraphs (1 or 2 sentences each), narration in *asterisks* (she/he, present tense) with short \"dialogue\", true to who {{char}} is and to this exact moment."
+            p.authorsNote = "Write {{char}}'s next reply like a Chai text, not a story: mostly what's said out loud in short, casual \"dialogue\", with just a quick *action* (a few words, she/he, present tense) where it helps. Two half-paragraphs, 1 or 2 sentences each. No scene-setting, no describing the room or the mood, no narrator voice."
             p.maxTokens = 110 // two half-paragraphs
             p.temperature = 1.0
         }
