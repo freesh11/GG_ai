@@ -51,6 +51,9 @@ enum TextUtil {
         var t = text.replacingOccurrences(of: #"<think>[\s\S]*?</think>"#, with: "", options: .regularExpression)
         if let open = t.range(of: "<think>") { t = String(t[..<open.lowerBound]) } // still thinking: hide the rest
         t = t.replacingOccurrences(of: "</think>", with: "")
+        // Gemma 4's thinking channel, in case it opens one anyway.
+        t = t.replacingOccurrences(of: #"<\|channel>[\s\S]*?<channel\|>"#, with: "", options: .regularExpression)
+        if let open = t.range(of: "<|channel>") { t = String(t[..<open.lowerBound]) }
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

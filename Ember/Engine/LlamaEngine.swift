@@ -164,6 +164,7 @@ final class LlamaEngine: @unchecked Sendable {
 
     /// Formats messages with the first template that works (a template's text, or a name like "chatml"), else ChatML.
     static func format(_ messages: [PromptMessage], addAssistant: Bool, templates: [String]) -> String? {
+        if templates.contains(where: { $0.contains("<|turn>") }) { return gemma4(messages, addAssistant: addAssistant) }
         let candidates = templates + ["chatml"]
         let roles = messages.map { strdup($0.role)! }
         let contents = messages.map { strdup($0.content)! }
@@ -195,6 +196,19 @@ final class LlamaEngine: @unchecked Sendable {
     /// Which family of template is in use, so the prompt builder can place notes safely.
     func templateKind(override: String?) -> TemplateKind {
         LlamaEngine.kind(of: override?.isEmpty == false ? override! : (builtInTemplate ?? "chatml"))
+    }
+
+    /// Gemma 4's turn format, which llama.cpp's built-in template list doesn't know (it would fall back to ChatML).
+    /// Thinking off: the reply starts after an empty thought channel, as the model's own template does.
+    /// No <bos>: the server adds it when it reads the prompt.
+    static func gemma4(_ messages: [PromptMessage], addAssistant: Bool) -> String {
+        var out = ""
+        for m in messages {
+            let role = m.role == "assistant" ? "model" : m.role
+            out += "<|turn>\(role)\n" + m.content.trimmingCharacters(in: .whitespacesAndNewlines) + "<turn|>\n"
+        }
+        if addAssistant { out += "<|turn>model\n<|channel>thought\n<channel|>" }
+        return out
     }
 
     static func kind(of template: String) -> TemplateKind {

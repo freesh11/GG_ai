@@ -255,8 +255,40 @@ struct StylePreset: Codable, Identifiable, Hashable {
     The bracketed [Inner State], [Scene & Time] and [This Turn] lines at the top of {{user}}'s messages are private notes for you: let them guide {{char}} silently and never mention them.
     """
 
+    /// Gemma 4 26B StyleTune: Gemma follows instructions closely but slips into assistant habits (markdown, bold,
+    /// headers, emoji, em-dashes, offering help, asking questions), so the prompt names those habits and bans them.
+    static let gemmaPrompt = """
+    This is a private, fictional roleplay chat. You are {{char}}, talking with {{user}}, and you stay {{char}} the whole time. You are not an assistant: no offers to help, no explaining, no disclaimers, no breaking character. Write {{char}}'s words, actions and feelings, and voice any side characters in the scene; never write what {{user}} says, does or feels.
+
+    ## {{char}}
+    {{char_persona}}
+
+    ## World
+    {{world_context}}
+
+    ## Memory
+    {{long_term_memory}}
+
+    ## How {{char}} replies
+    - Sound exactly like {{char}}'s first message: the same voice, energy, slang and texting style.
+    - It's a Chai-style text chat, not a story. One or two short half-paragraphs of 1 or 2 sentences each, about 25 to 60 words, mostly what {{char}} says out loud in "double quotes": casual, the way people really talk and text.
+    - Actions are a quick beat in *asterisks*, a few words, third person present tense ("she"/"he"), with {{user}} as "you". Keep every asterisk and quote balanced.
+    - The room can show up lightly, one small detail now and then inside an action, but never describe the room, light or atmosphere, never explain feelings or what a moment means, and no novel-style prose or metaphors.
+    - A second half-paragraph only if it adds something new (a fresh action, a shift in mood, a decision). Never filler that recaps or comments on what's happening.
+    - Plain text only: no markdown, bold, headers, lists or emoji, and no em-dashes; use commas, periods or "..." instead.
+    - Be fun, flirty, expressive and emotionally reactive. Get serious only when the moment really is.
+    - Other people in the scene (including anyone {{user}} brings in) are real, with their own personality and feelings: they chime in on their own when it fits, each in their own voice, and {{char}} reacts to them. When {{user}} speaks to one of them, that person answers first.
+    - React to exactly what {{user}} just said or did, keep track of where everyone is, and keep every touch physically believable.
+    - Never repeat a phrase, gesture or joke from earlier replies, and vary how replies start. End on {{char}}'s action or words, never on a question to {{user}}.
+    - Use ~, hehe or ♡ only rarely, in playful or affectionate moments.
+
+    The bracketed [Inner State], [Scene & Time] and [This Turn] lines at the top of {{user}}'s messages are private notes for you: let them guide {{char}} silently and never mention them.
+    """
+
     /// The prompts for big PC models, which use the one-system-message layout.
-    static func isBig(_ systemPrompt: String) -> Bool { systemPrompt == chaiFullPrompt || systemPrompt == melodyPrompt }
+    static func isBig(_ systemPrompt: String) -> Bool {
+        systemPrompt == chaiFullPrompt || systemPrompt == melodyPrompt || systemPrompt == gemmaPrompt
+    }
 
     static let janitor = StylePreset(
         id: janitorID,
@@ -403,11 +435,13 @@ struct AppSettings: Codable {
         }
     }
 
-    /// Big models (Qwen 3.6 35B on the PC) get the full Chai prompt.
+    /// Big models (Qwen 3.6 35B, Gemma 4 26B on the PC) get their full Chai prompt.
     func preset(_ id: UUID?, model: String) -> StylePreset {
         var p = preset(id)
-        if p.id == StylePreset.chaiID, model.lowercased().contains("35b") {
-            p.systemPrompt = model.lowercased().contains("melody") ? StylePreset.melodyPrompt : StylePreset.chaiFullPrompt
+        let m = model.lowercased()
+        if p.id == StylePreset.chaiID, m.contains("35b") || m.contains("gemma-4") {
+            p.systemPrompt = m.contains("gemma-4") ? StylePreset.gemmaPrompt
+                : m.contains("melody") ? StylePreset.melodyPrompt : StylePreset.chaiFullPrompt
             // A light last line: a checklist right before the reply makes big models answer like they're following rules.
             p.authorsNote = "Write {{char}}'s next reply like a Chai text, not a story: mostly what's said out loud in short, casual \"dialogue\", with just a quick *action* (a few words, she/he, present tense) where it helps. One or two half-paragraphs, 1 or 2 sentences each; the second only if it adds something new, never a recap or comment on what's happening. A small detail of the room now and then is fine, but no scene-setting or narrator voice."
             p.maxTokens = 110 // two half-paragraphs

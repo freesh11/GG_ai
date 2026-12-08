@@ -91,8 +91,9 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
         // Qwen-based tunes (Melody1437...) don't say "qwen3" in their name, so their chat template decides too.
         // Every Qwen 3.x-based model thinks by default, including tunes whose names don't say "qwen" (Melody1437).
         let thinks = locked {
-            let n = modelName.lowercased()
-            return n.contains("qwen3") || n.contains("-a3b") || (template ?? "").contains("think")
+            let n = modelName.lowercased(), t = template ?? ""
+            if t.contains("<|turn>") { return false } // Gemma 4: its format already switches thinking off
+            return n.contains("qwen3") || n.contains("-a3b") || t.contains("think")
         }
         let skipThinking = thinks ? "<think>\n\n</think>\n\n" : ""
         let body: [String: Any] = [

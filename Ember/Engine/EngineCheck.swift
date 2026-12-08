@@ -77,7 +77,15 @@ enum EngineCheck {
             func part(_ name: String, _ marker: String, _ detail: String = "") -> Node {
                 Node(state: has(marker) ? .ok : .fail, name: name, detail: has(marker) ? detail : "missing from the prompt")
             }
-            if preset.systemPrompt == StylePreset.melodyPrompt {
+            if preset.systemPrompt == StylePreset.gemmaPrompt {
+                nodes.append(part("Gemma prompt", "## How {{char}} replies",
+                                  "character, world, memory and reply rules"))
+                var rules = part("Plain text", "Plain text only", "no markdown, emoji or em-dashes")
+                rules.children.append(Node(state: .ok, name: "Repeat guard",
+                                           detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
+                rules.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "following your lead"))
+                nodes.append(rules)
+            } else if preset.systemPrompt == StylePreset.melodyPrompt {
                 // Melody1437's own structured roleplay prompt.
                 nodes.append(part("Melody prompt", "<character>", "character, world, memory and style"))
                 nodes.append(part("World", "<world>"))
