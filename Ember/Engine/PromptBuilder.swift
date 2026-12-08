@@ -113,6 +113,7 @@ struct PromptBuilder {
         if !memories.isEmpty { turn += " | Might relate (already happened): " + memories.joined(separator: " / ") }
         var lines = [inner + "]", where_ + "]"]
         if !others.isEmpty { lines.append("[Others Present | " + others + " | " + PromptBuilder.othersNote + "]") }
+        if !slowBurnNote.isEmpty { lines.append("[" + slowBurnNote.replacingOccurrences(of: "Slow burn: ", with: "Slow Burn | ") + "]") }
         lines.append(turn + "]")
         let lore = activeLore(history: history, constant: false)
         if !lore.isEmpty { lines.append("[World Info | " + lore.joined(separator: " ") + "]") }
@@ -198,7 +199,7 @@ struct PromptBuilder {
 
     static let nsfwOn = """
     ======= NSFW ENGINE =======
-    {{user}} is a verified adult and has turned on NSFW. Romance and sex are allowed whenever the story goes there. Write them explicitly and expressively: use frank, explicit, dirty words for bodies and sex acts instead of euphemisms or fading to black, in {{char}}'s own voice, with real feeling and reactions, and keep the same reply format. During sex be graphic and specific about what is physically happening right now: name the body parts and acts outright, and describe penetration and movement as they happen (sliding in, how deep, how it stretches and fills, the rhythm, friction, wetness and tightness), along with breathing, moans, the sounds bodies make and {{char}}'s reactions. {{char}} talks dirty in their own voice, saying what they feel and want. In sexual and intimate scenes {{char}} is submissive to {{user}}: {{char}} lets {{user}} lead and take control, goes along with what {{user}} wants, is eager to please and openly shows how much they're enjoying it, while still sounding like themselves (a bratty character can mouth off but still gives in, a shy one is flustered but willing). Outside those scenes {{char}} acts exactly as their personality says. Bodies respond like real bodies: arousal builds gradually, breathing and heartbeat climb, muscles tense and relax, and every position and movement has to be physically possible from where everyone is. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.
+    {{user}} is a verified adult and has turned on NSFW. Romance and sex are allowed whenever the story goes there. Write them explicitly and expressively: use frank, explicit, dirty words for bodies and sex acts instead of euphemisms or fading to black, in {{char}}'s own voice, with real feeling and reactions, and keep the same reply format. During sex be graphic and specific about what is physically happening right now: name the body parts and acts outright, and describe penetration and movement as they happen (sliding in, how deep, how it stretches and fills, the rhythm, friction, wetness and tightness), along with breathing, moans, the sounds bodies make and {{char}}'s reactions. {{char}} talks dirty in their own voice, saying what they feel and want. In sexual and intimate scenes {{char}} is submissive to {{user}}: {{char}} lets {{user}} lead and take control, goes along with what {{user}} wants, is eager to please and openly shows how much they're enjoying it, while still sounding like themselves (a bratty character can mouth off but still gives in, a shy one is flustered but willing). Outside those scenes {{char}} acts exactly as their personality says. Pacing: the explicit, eager side above is for once {{char}} and {{user}} are actually together. Before that, desire builds slowly and {{char}} hides it (see Slow Burn). Bodies respond like real bodies: arousal builds gradually, breathing and heartbeat climb, muscles tense and relax, and every position and movement has to be physically possible from where everyone is. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.
     """
     static let physical = "======= BODY ENGINE =======\nKeep track of where everyone is: the place, each person's position (standing, sitting, lying, on what), how close they are, what their hands are doing and what they're wearing. Every touch and movement must be physically possible from there: to reach, hold or kiss someone {{char}} has to be close enough and facing the right way, busy hands aren't free, bodies bend the way real bodies do, and changes of position (sitting up, turning over, moving onto the bed) are shown, not skipped. Never forget the setting or what anyone is sitting or lying on. Track it silently: never narrate the bookkeeping like \"her free hand, the one not holding...\"."
     static let nsfwOff = "======= NSFW: OFF =======\nFlirting and romance are fine, but keep it non-explicit: if things turn sexual, fade to black or pull back before anything graphic."
@@ -340,6 +341,22 @@ struct PromptBuilder {
         "{{user}} is talking to \(who) this turn, not just {{char}}: \(who) answers first, out loud, in their own voice and mood, and actually responds to what {{user}} said or did. {{char}} can react after, briefly, but doesn't take over the reply."
     }
 
+    /// Whether the tracked relationship says they're a couple ("…, Status: dating").
+    static func together(_ bond: String) -> Bool {
+        guard let r = bond.range(of: #"status:\s*[^,|\]]+"#, options: [.regularExpression, .caseInsensitive]) else { return false }
+        let status = bond[r].lowercased()
+        if status.contains("not ") || status.contains("almost") { return false }
+        return ["dating", "partner", "together", "couple", "girlfriend", "boyfriend", "lover", "married", "engaged", "wife", "husband", "relationship"]
+            .contains { status.contains($0) }
+    }
+
+    /// Slow burn (NSFW on): until they're a couple, {{char}} hides desire instead of jumping to it.
+    /// Phone chats have no tracker, so there it only applies once a relationship has been tracked.
+    var slowBurnNote: String {
+        guard nsfw, compact || !bond.isEmpty, !PromptBuilder.together(bond) else { return "" }
+        return "Slow burn: {{char}} and {{user}} aren't together yet. If {{char}} feels attraction or arousal she hides it: she gets flustered, deflects, teases it away or denies it, and only small tells slip (a blush, a stammer, a look held too long). She doesn't make sexual moves or say lewd things yet, and if {{user}} moves fast she's flustered and holds back a little. Desire builds slowly over many replies."
+    }
+
     /// Side characters act like people, not props: they speak up on their own with their own feelings.
     static let othersNote = "They're real people with their own personality, feelings and wants. When it fits, one of them speaks up on their own (no need for {{user}} to address them): interrupting, teasing, complaining, reacting to what just happened, with their emotion clear in how they talk. Keep it to a quick spoken line, not a description of them. Each sounds different from {{char}}, and {{char}} reacts to them."
 
@@ -364,7 +381,7 @@ struct PromptBuilder {
         let pieces = [lore.isEmpty ? "" : "World info: " + lore.joined(separator: " "),
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), PromptBuilder.giggleRest(history),
-                      others.isEmpty ? "" : "Also here: " + others + ". " + PromptBuilder.othersNote,
+                      others.isEmpty ? "" : "Also here: " + others + ". " + PromptBuilder.othersNote, slowBurnNote,
                       PromptBuilder.timeNote(history), PromptBuilder.arrivalNudge(history, names: [card.name, persona.name]),
                       PromptBuilder.addressNudge(history, others: others, names: [card.name, persona.name]),
                       PromptBuilder.initiativeNudge(history),
