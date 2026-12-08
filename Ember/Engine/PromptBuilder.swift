@@ -100,7 +100,9 @@ struct PromptBuilder {
         let time = PromptBuilder.timeNote(history).replacingOccurrences(of: "Real time: ", with: "")
         var where_ = "[Scene & Time | Time: " + time
         if !scene.isEmpty { where_ += " | Physical: " + scene }
-        var beat = PromptBuilder.initiativeNudge(history).isEmpty ? "follow {{user}}'s lead" : "{{char}} carries the scene with something new"
+        // Never just "follow the lead": that made every reply react and wait, so the story barely moved.
+        var beat = PromptBuilder.initiativeNudge(history).isEmpty
+            ? "react to {{user}}, then push the scene a step forward" : "{{char}} carries the scene with something new"
         let arrival = PromptBuilder.arrivalNudge(history, names: [card.name, persona.name])
         if !arrival.isEmpty { beat = arrival + " " + beat }
         let addressed = PromptBuilder.addressNudge(history, others: others, names: [card.name, persona.name])
@@ -361,8 +363,8 @@ struct PromptBuilder {
     static let othersNote = "They're real people with their own personality, feelings and wants. When it fits, one of them speaks up on their own (no need for {{user}} to address them): interrupting, teasing, complaining, reacting to what just happened, with their emotion clear in how they talk. Keep it to a quick spoken line, not a description of them. Each sounds different from {{char}}, and {{char}} reacts to them."
 
     static func initiativeNudge(_ history: [ChatMessage]) -> String {
-        let last = history.filter { $0.role == .user }.suffix(2)
-        let short = last.count == 2 && last.allSatisfy { $0.text.split(whereSeparator: \.isWhitespace).count <= 6 }
+        let last = history.filter { $0.role == .user }.suffix(1)
+        let short = last.count == 1 && last.allSatisfy { $0.text.split(whereSeparator: \.isWhitespace).count <= 6 }
         return short ? "{{user}} is keeping it short, so {{char}} carries the scene this time with something new: an idea, a move, a confession, something happening around them." : ""
     }
 

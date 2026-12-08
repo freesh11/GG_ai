@@ -83,7 +83,7 @@ enum EngineCheck {
                 var rules = part("Plain text", "Plain text only", "no markdown, emoji or em-dashes")
                 rules.children.append(Node(state: .ok, name: "Repeat guard",
                                            detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
-                rules.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "following your lead"))
+                rules.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "reacting, then moving the scene forward"))
                 nodes.append(rules)
             } else if preset.systemPrompt == StylePreset.melodyPrompt {
                 // Melody1437's own structured roleplay prompt.
@@ -93,7 +93,7 @@ enum EngineCheck {
                 var style = part("Style", "<style>", "Chai length, she/you, opening voice")
                 style.children.append(Node(state: .ok, name: "Repeat guard",
                                            detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
-                style.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "following your lead"))
+                style.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "reacting, then moving the scene forward"))
                 style.children.append(Node(state: .ok, name: "hehe cooldown", detail: rest.isEmpty ? "ready" : "resting (used recently)"))
                 nodes.append(style)
             } else {
@@ -102,7 +102,7 @@ enum EngineCheck {
                 var director = part("Director instincts", "[DIRECTOR INSTINCTS]")
                 director.children.append(Node(state: .ok, name: "Repeat guard",
                                               detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
-                director.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "following your lead"))
+                director.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "reacting, then moving the scene forward"))
                 nodes.append(director)
                 var symbols = part("Expressive symbols", "[EXPRESSIVE SYMBOLS")
                 symbols.children.append(Node(state: .ok, name: "hehe cooldown", detail: rest.isEmpty ? "ready" : "resting (used recently)"))
