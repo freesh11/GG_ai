@@ -12,85 +12,95 @@ struct CharacterEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    HStack {
-                        Spacer()
-                        PhotosPicker(selection: $photoItem, matching: .images) {
-                            ZStack(alignment: .bottomTrailing) {
-                                if let newAvatar, let img = UIImage(data: newAvatar) {
-                                    Image(uiImage: img).resizable().scaledToFill()
-                                        .frame(width: 96, height: 96).clipShape(Circle())
-                                } else {
-                                    AvatarView(characterID: card.id, name: card.name, size: 96)
-                                }
-                                Image(systemName: "camera.circle.fill").font(.title2)
-                                    .foregroundStyle(.white, Theme.scarlet)
+            CardPage(barRoom: false) {
+                VStack(spacing: 14) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        ZStack(alignment: .bottomTrailing) {
+                            if let newAvatar, let img = UIImage(data: newAvatar) {
+                                Image(uiImage: img).resizable().scaledToFill()
+                                    .frame(width: 96, height: 96).clipShape(Circle())
+                            } else {
+                                AvatarView(characterID: card.id, name: card.name, size: 96)
                             }
+                            Image(systemName: "camera.circle.fill").font(.title2)
+                                .foregroundStyle(.white, Theme.scarlet)
                         }
-                        Spacer()
                     }
-                    TextField("Name", text: $card.name).font(.title3.bold())
+                    .accessibilityLabel("Change picture")
+                    TextField("Name", text: $card.name)
+                        .font(.title3.bold())
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 50)
+                        .background(Theme.card, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.cardBorder, lineWidth: 0.5))
                 }
+                .frame(maxWidth: .infinity)
 
-                Section("Who they are") {
+                CardGroup(title: "Who they are") {
                     MultilineField(title: "Description", text: $card.description, minLines: 4,
                                    prompt: "Appearance, background, how they talk…")
+                    CardDivider()
                     MultilineField(title: "Personality", text: $card.personality, prompt: "Short summary of traits")
+                    CardDivider()
                     MultilineField(title: "Scenario", text: $card.scenario, prompt: "Where and how the chat starts")
                 }
 
-                Section {
+                CardGroup(title: "Greeting", footer: "Tip: end the greeting on an action or statement, not a question like “ready?”. The model copies how it ends.") {
                     MultilineField(title: "First message", text: $card.firstMessage, minLines: 3)
+                    CardDivider()
                     MultilineField(title: "Alternate greetings (separate with a line containing only ---)",
                                    text: $greetingsText, minLines: 2)
-                } header: { Text("Greeting") } footer: {
-                    Text("Tip: end the greeting on an action or statement, not a question like “ready?”. The model copies how it ends.")
                 }
 
-                Section {
+                CardGroup(title: "Style examples", footer: "Short sample exchanges. The model copies their length and tone.") {
                     MultilineField(title: "Example messages", text: $card.exampleMessages, minLines: 3,
                                    prompt: "{{user}}: hi\n{{char}}: *looks up* oh, hey.")
-                } header: { Text("Style examples") } footer: {
-                    Text("Short sample exchanges. The model copies their length and tone.")
                 }
 
-                Section("Style") {
-                    Picker("Reply style", selection: $card.presetID) {
+                CardGroup(title: "Style") {
+                    PickerRow(title: "Reply style", selection: $card.presetID) {
                         Text("App default").tag(UUID?.none)
                         ForEach(store.settings.presets) { p in Text(p.name).tag(UUID?.some(p.id)) }
                     }
+                    CardDivider()
                     MultilineField(title: "Extra system prompt (from card)", text: $card.systemPrompt)
+                    CardDivider()
                     MultilineField(title: "Post-history instructions (sent right before each reply)",
                                    text: $card.postHistoryInstructions)
                 }
 
-                if !card.lorebook.isEmpty {
-                    Section("Lorebook (\(card.lorebook.count) entries)") {
-                        ForEach($card.lorebook) { $entry in
-                            DisclosureGroup {
+                CardGroup(title: card.lorebook.isEmpty ? "Lorebook" : "Lorebook (\(card.lorebook.count) entries)") {
+                    ForEach($card.lorebook) { $entry in
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: 10) {
                                 TextField("Keys, comma separated", text: Binding(
                                     get: { entry.keys.joined(separator: ", ") },
                                     set: { entry.keys = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }))
                                 TextField("Content", text: $entry.content, axis: .vertical).lineLimit(2...10)
                                 Toggle("Always on", isOn: $entry.constant)
                                 Toggle("Enabled", isOn: $entry.enabled)
-                            } label: {
-                                Text(entry.keys.first ?? "Entry").lineLimit(1)
+                                Button("Delete entry", role: .destructive) {
+                                    card.lorebook.removeAll { $0.id == entry.id }
+                                }
                             }
+                            .padding(.top, 8)
+                        } label: {
+                            Text(entry.keys.first ?? "Entry").lineLimit(1).foregroundStyle(.primary)
                         }
-                        .onDelete { card.lorebook.remove(atOffsets: $0) }
+                        .cardRowPadding()
+                        CardDivider()
                     }
-                }
-                Section {
                     Button("Add lorebook entry") { card.lorebook.append(LoreEntry(keys: ["keyword"], content: "")) }
+                        .cardRowPadding()
                 }
 
                 if !card.creatorNotes.isEmpty {
-                    Section("Creator notes") { Text(card.creatorNotes).font(.footnote).foregroundStyle(.secondary) }
+                    CardGroup(title: "Creator notes") {
+                        Text(card.creatorNotes).font(.footnote).foregroundStyle(.secondary).cardRowPadding()
+                    }
                 }
             }
-            .spaceBackground()
             .navigationTitle(store.character(card.id) == nil ? "New Character" : "Edit Character")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

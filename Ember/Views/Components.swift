@@ -75,6 +75,7 @@ struct MultilineField: View {
             TextField(prompt, text: $text, axis: .vertical)
                 .lineLimit(minLines...14)
         }
+        .cardRowPadding()
     }
 }
 
@@ -119,6 +120,8 @@ extension GenerationSettings {
 
 /// Scrolling page of round cards over the stars, with room for the floating tab bar.
 struct CardPage<Content: View>: View {
+    /// Off in sheets, which cover the tab bar.
+    var barRoom = true
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -129,7 +132,9 @@ struct CardPage<Content: View>: View {
                 .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .tabBarRoom()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if barRoom { Color.clear.frame(height: PillTabBar.room).allowsHitTesting(false) }
+        }
         .spaceBackground()
     }
 }

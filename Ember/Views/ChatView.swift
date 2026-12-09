@@ -433,12 +433,11 @@ struct AuthorsNoteSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            CardPage(barRoom: false) {
+                CardGroup(footer: "Sent right before every reply in this chat, on top of the style preset's note. Small models follow this much better than the system prompt.") {
                     TextField("e.g. Keep replies flirty and short. End on an action.", text: $note, axis: .vertical)
                         .lineLimit(3...10)
-                } footer: {
-                    Text("Sent right before every reply in this chat, on top of the style preset's note. Small models follow this much better than the system prompt.")
+                        .cardRowPadding()
                 }
             }
             .navigationTitle("Author's note")
@@ -465,6 +464,7 @@ private struct EngineReportSheet: View {
                     .padding()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .spaceBackground()
             .navigationTitle("Engine check")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

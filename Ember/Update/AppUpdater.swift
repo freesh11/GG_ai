@@ -274,7 +274,7 @@ final class LocalFileServer: @unchecked Sendable {
         let full = (status: "200 OK", range: 0..<size)
         guard let line = header.components(separatedBy: "\r\n").first(where: { $0.lowercased().hasPrefix("range: bytes=") })
         else { return full }
-        let spec = line.dropFirst("range: bytes=".count).split(separator: ",")[0]
+        guard let spec = line.dropFirst("range: bytes=".count).split(separator: ",").first else { return full }
         let parts = spec.split(separator: "-", omittingEmptySubsequences: false).map { Int($0.trimmingCharacters(in: .whitespaces)) }
         guard parts.count == 2 else { return full }
         var start: Int, end: Int

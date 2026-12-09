@@ -41,7 +41,7 @@ struct CharacterListView: View {
                                 .foregroundStyle(Theme.scarlet)
                         }
                     }
-                    .glassRow()
+                    .cardRow()
                 } else {
                     Section { modelStrip }.cardRow()
                 }
@@ -53,7 +53,7 @@ struct CharacterListView: View {
                                 .foregroundStyle(Theme.scarlet)
                         }
                     }
-                    .glassRow()
+                    .cardRow()
                 }
                 ForEach(shownCharacters) { card in
                     NavigationLink(value: card.id) {

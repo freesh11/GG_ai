@@ -253,11 +253,6 @@ extension View {
             .background { SpaceBackground() }
     }
 
-    /// Glassy card used for list rows.
-    func glassRow() -> some View {
-        listRowBackground(Theme.card)
-    }
-
     /// Round card behind a list row that stands on its own (Chats list).
     func cardRow() -> some View {
         listRowBackground(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.card)

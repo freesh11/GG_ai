@@ -55,7 +55,7 @@ struct ComputerView: View {
                 HStack(spacing: 12) {
                     Image(systemName: pc.ready ? "checkmark.circle.fill" : "hourglass")
                         .font(.title2)
-                        .foregroundStyle(pc.ready ? .green : Theme.violet)
+                        .foregroundStyle(pc.ready ? .green : Theme.scarlet)
                         .symbolEffect(.pulse, isActive: !pc.ready)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Running now").font(.caption).foregroundStyle(.secondary)
@@ -101,10 +101,10 @@ struct ComputerView: View {
                 }
                 Spacer()
                 Button("Update") { updateHelper() }
-                    .buttonStyle(.borderedProminent).tint(Theme.violet).controlSize(.small)
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Theme.scarlet).controlSize(.small)
             }
             .padding(12)
-            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         } else if let v = pc.version, v > 0 {
             Text("System Helper build \(v) · up to date").font(.caption).foregroundStyle(.secondary)
         } else if pc.version == nil {
@@ -139,7 +139,7 @@ struct ComputerView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(14)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     /// What the PC can switch to: everything already in its models folder (phone models and your own .gguf files
@@ -279,7 +279,7 @@ struct ComputerView: View {
         guard link.enabled else { return (.gray, "Off", "Chats run on this phone. Turn this on to use your computer's bigger, faster model.") }
         guard link.baseURL != nil else { return (.gray, "Almost there", "Type your computer's address and key below.") }
         switch state {
-        case .idle, .checking: return (Theme.violet, "Connecting…", "Looking for your computer on this Wi-Fi.")
+        case .idle, .checking: return (Theme.scarlet, "Connecting…", "Looking for your computer on this Wi-Fi.")
         case .connected(let model): return (.green, "Connected", "Your computer is running \(model). Chats run there.")
         case .failed(let message): return (.orange, "Not connected", message)
         }
@@ -296,7 +296,7 @@ struct ComputerView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 13)
-                .background(Theme.accentGradient.opacity(0.9), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Theme.scarlet, in: Capsule())
                 .foregroundStyle(.white)
             }
             .disabled(searching)
@@ -333,13 +333,13 @@ struct ComputerView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 
     private var awayCard: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "iphone").font(.title3).foregroundStyle(Theme.violet).frame(width: 28)
+            Image(systemName: "iphone").font(.title3).foregroundStyle(Theme.scarlet).frame(width: 28)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Nothing runs on this phone").font(.subheadline.weight(.semibold))
                 Text("While this is on, the phone never loads a model. Away from your computer's Wi-Fi, chats wait until it's back. Turn this off to use a model on the phone.")
