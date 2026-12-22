@@ -97,6 +97,8 @@ struct CharacterListView: View {
                         Button("Import card from Photos") { showPhotos = true }
                         Button("Create character") { editing = CharacterCard() }
                     }
+                } else if shownCharacters.isEmpty {
+                    ContentUnavailableView.search(text: search)
                 }
             }
             .spaceBackground()
@@ -125,7 +127,8 @@ struct CharacterListView: View {
                     Button { showImporter = true } label: { Label("Import card from Files", systemImage: "folder") }
                     Button { showPhotos = true } label: { Label("Import card from Photos", systemImage: "photo") }
                     Button { editing = CharacterCard() } label: { Label("New character", systemImage: "plus") }
-                } label: { Image(systemName: "plus.circle.fill") }
+                } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add character")
                 }
             }
             .sheet(isPresented: $showImporter, onDismiss: processPicked) {
@@ -167,17 +170,27 @@ struct CharacterListView: View {
 
     /// Which model is answering, and how fast the last reply was on the PC.
     private var modelStrip: some View {
-        let pc = store.settings.computer.enabled
-        let remote = RemoteEngine.shared
-        let name = (pc ? remote.currentModel : store.settings.selectedModelFile ?? "").replacingOccurrences(of: ".gguf", with: "")
-        return HStack(spacing: 10) {
-            Circle().fill(Color.green).frame(width: 8, height: 8)
-            Text("\(name.isEmpty ? "Model" : name) · \(pc ? "on your PC" : "on this iPhone")")
-                .font(store.settings.appFont.font(.footnote, bold: true)).lineLimit(1)
-            Spacer()
-            if pc, remote.lastSpeed > 0 {
-                Text(String(format: "%.0f tok/s", remote.lastSpeed)).font(.footnote).foregroundStyle(.secondary)
+        // The PC connection isn't observable, so look again every couple of seconds.
+        TimelineView(.periodic(from: .now, by: 2)) { _ in
+            let pc = store.settings.computer.enabled
+            let remote = RemoteEngine.shared
+            let online = !pc || remote.reachable
+            let file = pc ? remote.currentModel : store.settings.selectedModelFile ?? ""
+            let name = ModelManager.suggestions.first { ComputerControl.base($0.file) == ComputerControl.base(file) }?.title
+                ?? file.replacingOccurrences(of: ".gguf", with: "")
+            HStack(spacing: 10) {
+                Circle().fill(online ? Color.green : Color.orange).frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(online ? name : "Your PC isn't connected")
+                        .font(store.settings.appFont.font(.footnote, bold: true)).lineLimit(1)
+                    Text(pc ? "On your PC" : "On this iPhone").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if pc, online, remote.lastSpeed > 0 {
+                    Text(String(format: "%.0f tok/s", remote.lastSpeed)).font(.footnote).foregroundStyle(.secondary)
+                }
             }
+            .accessibilityElement(children: .combine)
         }
     }
 

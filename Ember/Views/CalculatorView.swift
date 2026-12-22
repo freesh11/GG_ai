@@ -8,6 +8,8 @@ struct CalculatorView: View {
     var onUnlock: () -> Void
 
     @State private var calc = Calculator()
+    /// Keys as pressed: the calculator drops leading zeros, which made codes like 0123 impossible to enter.
+    @State private var typed = ""
     @State private var showHistory = false
     @AppStorage("calcScientific") private var scientific = false
 
@@ -189,10 +191,17 @@ struct CalculatorView: View {
 
     private func press(_ key: CalcKey) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if key == .equals, !code.isEmpty, calc.entry == code {
+        if key == .equals, !code.isEmpty, calc.entry == code || typed == code {
             calc = Calculator()
+            typed = ""
             onUnlock()
             return
+        }
+        switch key {
+        case .digit(let d): typed += d
+        case .clear: typed = calc.clearIsAll ? "" : String(typed.dropLast())
+        case .equals: typed = ""
+        default: typed += "x"
         }
         withAnimation(.snappy(duration: 0.15)) { calc.press(key) }
     }

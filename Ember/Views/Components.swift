@@ -177,6 +177,18 @@ extension View {
     }
 }
 
+/// Button filling a whole CardGroup row, so tapping anywhere on the row works, not just the words.
+struct CardRowButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(configuration.role == .destructive ? Color.red : Theme.scarlet)
+            .cardRowPadding()
+            .contentShape(Rectangle())
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
+    }
+}
+
 /// Row that opens a sub-page.
 struct NavRow<Destination: View>: View {
     let title: String

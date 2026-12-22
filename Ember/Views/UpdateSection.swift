@@ -24,9 +24,9 @@ struct UpdateSection: View {
                 ValueRow(title: "Latest on GitHub", value: updater.updateAvailable ? "build \(latest), new" : "build \(latest), up to date")
             }
             CardDivider()
-            Button { picking = .p12 } label: { checkRow("Certificate (.p12)", done: updater.hasP12) }.cardRowPadding()
+            Button { picking = .p12 } label: { checkRow("Certificate (.p12)", done: updater.hasP12) }.buttonStyle(CardRowButton())
             CardDivider()
-            Button { picking = .profile } label: { checkRow("Provisioning profile", done: updater.hasProfile) }.cardRowPadding()
+            Button { picking = .profile } label: { checkRow("Provisioning profile", done: updater.hasProfile) }.buttonStyle(CardRowButton())
             CardDivider()
             SecureField("Certificate password", text: Binding(get: { updater.password }, set: { updater.password = $0 }))
                 .textContentType(.password)
@@ -36,13 +36,13 @@ struct UpdateSection: View {
                 Label("Update to the latest build", systemImage: "arrow.down.circle")
             }
             .disabled(!updater.ready || updater.busy)
-            .cardRowPadding()
+            .buttonStyle(CardRowButton())
             CardDivider()
             Button { picking = .ipa } label: {
                 Label("Update from IPA file…", systemImage: "doc.badge.arrow.up")
             }
             .disabled(!updater.ready || updater.busy)
-            .cardRowPadding()
+            .buttonStyle(CardRowButton())
 
             if updater.busy || updater.status != nil {
                 CardDivider()
@@ -58,7 +58,7 @@ struct UpdateSection: View {
             }
             if updater.hasP12 || updater.hasProfile {
                 CardDivider()
-                Button("Remove certificate", role: .destructive) { updater.removeCertificate() }.cardRowPadding()
+                Button("Remove certificate", role: .destructive) { updater.removeCertificate() }.buttonStyle(CardRowButton())
             }
         }
         .sheet(item: $picking) { target in

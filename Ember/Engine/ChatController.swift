@@ -233,6 +233,7 @@ final class ChatController: ObservableObject {
                     builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
                 }
 
+                let answering = chat.messages.last?.id
                 // Work out which messages go in, and where the reply lands.
                 var history = chat.messages
                 var prefill = ""
@@ -358,6 +359,8 @@ final class ChatController: ObservableObject {
 
                 // Re-read the chat in case it changed while generating.
                 chat = store.chat(for: card)
+                // "New chat" (or deleting that message) meanwhile: this reply belongs to the old chat.
+                if let answering, !chat.messages.contains(where: { $0.id == answering }) { resumeMode = nil; return }
                 if reply.isEmpty {
                     if result.reason != .cancelled && !interrupted {
                         errorMessage = "The model returned an empty reply. Try rerolling, or check the chat template in Settings."

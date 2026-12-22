@@ -1,0 +1,44 @@
+name: UI test
+on:
+  push: {branches: [ui-test]}
+env: {LLAMA_TAG: b12774}
+jobs:
+  ui:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Framework and project
+        run: |
+          curl -fL --retry 3 -o llama.zip "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-xcframework.zip"
+          unzip -q llama.zip -d llama_tmp && mkdir -p Frameworks && mv llama_tmp/build-apple/llama.xcframework Frameworks/
+          ls Frameworks/llama.xcframework
+          brew install xcodegen >/dev/null && xcodegen generate --spec project-ui.yml
+      - name: Build
+        run: |
+          xcodebuild -project Ember.xcodeproj -scheme UITest -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -40; tail -30 build.log; exit 1; }
+          grep -E "warning:.*/Ember/|/Ember/.*warning:" build.log | sort -u | head -40 || true
+      - name: Test
+        run: |
+          python3 UITests/mockpc.py > mock.log 2>&1 &
+          rt=$(xcrun simctl list runtimes -j | python3 -c "import sys,json; print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and 'iOS' in r['identifier']][-1])")
+          echo "runtime $rt"; xcrun simctl list devicetypes | grep -E "iPhone (17|SE|16e)"
+          for d in iPhone-17-Pro iPhone-SE-3rd-generation; do
+            id=$(xcrun simctl create "t-$d" "com.apple.CoreSimulator.SimDeviceType.$d" "$rt") || continue
+            xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" >/dev/null
+            app=build/Build/Products/Debug-iphonesimulator/Ember.app
+            xcrun simctl install "$id" "$app"
+            c="$(xcrun simctl get_app_container "$id" com.ember.app data)/Library/Application Support/Ember"
+            mkdir -p "$c" && cp -R UITests/seed/ "$c/"
+            mkdir -p /tmp/shots
+            TEST_RUNNER_SHOTS="$d" xcodebuild -project Ember.xcodeproj -scheme UITest -derivedDataPath build ARCHS=arm64 \
+              -destination "id=$id" test-without-building > "test-$d.log" 2>&1 || true
+            grep -E "Test Case|error:|NOTE|\*\* TEST" "test-$d.log" | head -120
+            find ~/Library/Logs/DiagnosticReports -name "Ember*" -exec cp {} /tmp/shots/ \; 2>/dev/null || true
+            xcrun simctl shutdown "$id"
+          done
+          cp mock.log test-*.log /tmp/shots/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: shots, path: /tmp/shots}

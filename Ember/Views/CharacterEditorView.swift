@@ -92,7 +92,7 @@ struct CharacterEditorView: View {
                         CardDivider()
                     }
                     Button("Add lorebook entry") { card.lorebook.append(LoreEntry(keys: ["keyword"], content: "")) }
-                        .cardRowPadding()
+                        .buttonStyle(CardRowButton())
                 }
 
                 if !card.creatorNotes.isEmpty {

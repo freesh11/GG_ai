@@ -89,6 +89,10 @@ struct ChatView: View {
                     if focused { scrollDown(proxy); controller.prewarm() }
                 }
                 .onAppear { scrollDown(proxy, animated: false) }
+                // Again once the keyboard is fully up: the scroll on focus lands before the chat has shrunk.
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    if inputFocused { scrollDown(proxy) }
+                }
                 // The composer floats: messages scroll behind it, and the last one still ends above it.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 0) {
@@ -97,7 +101,10 @@ struct ChatView: View {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.scarlet)
                                 Text(err).font(.footnote)
                                 Spacer()
-                                Button { controller.errorMessage = nil } label: { Image(systemName: "xmark") }
+                                Button { controller.errorMessage = nil } label: {
+                                    Image(systemName: "xmark").frame(width: 32, height: 32).contentShape(Rectangle())
+                                }
+                                .accessibilityLabel("Dismiss")
                             }
                             .padding(12)
                             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -150,7 +157,7 @@ struct ChatView: View {
             ShareSheet(items: [item.url]).presentationDetents([.medium, .large])
         }
         .confirmationDialog("Start a new chat with \(card.name)?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Clear this chat", role: .destructive) { store.resetChat(for: card) }
+            Button("Clear this chat", role: .destructive) { controller.stop(); store.resetChat(for: card) }
         }
     }
 
@@ -189,6 +196,7 @@ struct ChatView: View {
                         .frame(width: 44, height: 44)
                         .foregroundStyle(Theme.violet)
                         .background(Theme.card, in: Circle())
+                        .background(.ultraThinMaterial, in: Circle())
                         .overlay(Circle().stroke(Theme.cardBorder, lineWidth: 0.5))
                 }
                 .accessibilityLabel("Suggest my reply")
@@ -200,6 +208,7 @@ struct ChatView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 11)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous)) // blurs messages behind it
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
             if controller.isGenerating {
                 Button { controller.stop() } label: {
@@ -243,6 +252,7 @@ struct ChatView: View {
             Divider()
             Button(role: .destructive) { confirmReset = true } label: { Label("New chat", systemImage: "arrow.counterclockwise") }
         } label: { Image(systemName: "ellipsis") }
+            .accessibilityLabel("Chat options")
     }
 
     private func subtitle(chat: Chat, card: CharacterCard) -> String {
@@ -346,17 +356,15 @@ struct MessageRow: View {
                         .glassBubble()
                         .contextMenu { menu }
                     if isLast && !busy {
-                        HStack(spacing: 18) {
-                            Button { onSwipe(-1) } label: { Image(systemName: "chevron.left") }
+                        HStack(spacing: 0) {
+                            swipeButton("chevron.left", "Previous version") { onSwipe(-1) }
                                 .disabled(message.selected == 0)
                             Text("\(message.selected + 1)/\(message.swipes.count)")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            Button { onSwipe(1) } label: { Image(systemName: "chevron.right") }
-                            Button(action: onReroll) { Image(systemName: "arrow.clockwise") }
-                                .accessibilityLabel("Reroll")
+                            swipeButton("chevron.right", "Next version") { onSwipe(1) }
+                            swipeButton("arrow.clockwise", "Reroll", action: onReroll)
                         }
                         .font(.footnote.weight(.semibold))
-                        .padding(.leading, 8)
                     }
                 }
                 .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
@@ -366,6 +374,13 @@ struct MessageRow: View {
                 Spacer(minLength: 30)
             }
         }
+    }
+
+    private func swipeButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).frame(width: 40, height: 36).contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
     }
 
     @ViewBuilder private var menu: some View {
@@ -415,7 +430,12 @@ struct EditMessageSheet: View {
     var body: some View {
         NavigationStack {
             TextEditor(text: $text)
-                .padding()
+                .scrollContentBackground(.hidden)
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
+                .padding(16)
+                .background { SpaceBackground() }
                 .navigationTitle("Edit message")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

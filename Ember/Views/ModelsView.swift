@@ -51,7 +51,7 @@ struct ModelsView: View {
                         Label(models.importing ? "Copying…" : "Import .gguf from Files", systemImage: "folder")
                     }
                     .disabled(models.importing)
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                 }
 
                 if let name = models.downloadName {
@@ -64,7 +64,7 @@ struct ModelsView: View {
                         }
                         .cardRowPadding()
                         CardDivider()
-                        Button("Cancel download", role: .destructive) { models.cancelDownload() }.cardRowPadding()
+                        Button("Cancel download", role: .destructive) { models.cancelDownload() }.buttonStyle(CardRowButton())
                     }
                 }
                 if let err = models.downloadError {
@@ -109,14 +109,14 @@ struct ModelsView: View {
                         customURL = ""
                     }
                     .disabled(customURL.isEmpty || models.downloadName != nil)
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                 }
 
                 CardGroup {
                     Button("Unload model from memory") {
                         Task { await ChatController.unloadModel() }
                     }
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                 }
             }
             .glassNavBar()

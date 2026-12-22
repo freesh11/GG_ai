@@ -8,6 +8,8 @@ struct ComputerView: View {
     @State private var searchResult: String?
     @State private var pc: PCState?
     @State private var pcError: String?
+    /// Why the last button press failed (kept until the next one; the live refresh clears pcError).
+    @State private var actionError: String?
     @State private var confirm: SuggestedModel?
 
     enum Status: Equatable { case idle, checking, connected(String), failed(String) }
@@ -69,6 +71,9 @@ struct ComputerView: View {
                 if !pc.error.isEmpty {
                     Text(pc.error).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
+                if let actionError {
+                    Text(actionError).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 helperRow(pc)
                 Divider().overlay(Theme.cardBorder)
                 Text("Other models").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -115,8 +120,9 @@ struct ComputerView: View {
 
     private func updateHelper() {
         let l = link
+        actionError = nil
         Task {
-            do { try await ComputerControl.updateHelper(l) } catch { pcError = error.localizedDescription }
+            do { try await ComputerControl.updateHelper(l) } catch { actionError = error.localizedDescription }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             pc = try? await ComputerControl.state(l)
         }
@@ -188,11 +194,12 @@ struct ComputerView: View {
 
     private func use(_ m: SuggestedModel) {
         let l = link
+        actionError = nil
         Task {
             do {
                 try await ComputerControl.use(m, link: l)
                 pc = try? await ComputerControl.state(l)
-            } catch { pcError = error.localizedDescription }
+            } catch { actionError = error.localizedDescription }
         }
     }
 
@@ -209,7 +216,7 @@ struct ComputerView: View {
     private func watchPC() async {
         pc = nil
         pcError = nil
-        var lastReady = ""
+        var lastReady = "", misses = 0
         while !Task.isCancelled {
             let l = link
             if l.enabled, l.baseURL != nil {
@@ -218,6 +225,8 @@ struct ComputerView: View {
                     if Task.isCancelled { return }
                     pc = s
                     pcError = nil
+                    misses = 0
+                    if case .failed = state, s.ready { await check(now: true) } // it's back
                     let readyKey = s.ready ? s.current : ""
                     if !readyKey.isEmpty && readyKey != lastReady {
                         if !lastReady.isEmpty, let model = try? await RemoteEngine.shared.connect(l, force: true) { state = .connected(model) }
@@ -226,7 +235,12 @@ struct ComputerView: View {
                 } catch RemoteError.server(404, _) {
                     pcError = "Update System Helper on your PC to manage its models from here."
                 } catch {
-                    if pc == nil { pcError = error.localizedDescription }
+                    misses += 1
+                    if pc == nil || (misses >= 3 && pc?.updating != true) { // one slow answer isn't gone
+                        pc = nil
+                        pcError = error.localizedDescription
+                        state = .failed(error.localizedDescription)
+                    }
                 }
             }
             let busy = pc.map { $0.downloading != nil || !$0.ready || $0.updating == true } ?? false

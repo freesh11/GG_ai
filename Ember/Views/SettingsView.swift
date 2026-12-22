@@ -44,7 +44,9 @@ struct SettingsView: View {
                     } else {
                         DatePicker("Birthday", selection: $birthPick, in: ...Date(), displayedComponents: .date).cardRowPadding()
                         CardDivider()
-                        Button("Confirm birthday") { confirmBirthday = true }.cardRowPadding()
+                        Button("Confirm birthday") { confirmBirthday = true }
+                            .disabled(Calendar.current.isDateInToday(birthPick)) // it's permanent, so not before a date is picked
+                            .buttonStyle(CardRowButton())
                     }
                 }
                 .alert("Is \(birthPick.formatted(date: .long, time: .omitted)) your birthday?", isPresented: $confirmBirthday) {
@@ -68,7 +70,7 @@ struct SettingsView: View {
                     }
                 }
 
-                CardGroup(title: "Reply styles") {
+                CardGroup(title: "Reply styles", footer: "Long-press a style to delete it.") {
                     PickerRow(title: "Default style", selection: $store.settings.defaultPresetID) {
                         ForEach(store.settings.presets) { p in Text(p.name).tag(p.id) }
                     }
@@ -91,7 +93,7 @@ struct SettingsView: View {
                         p.name = "My style"
                         store.settings.presets.append(p)
                     }
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                     CardDivider()
                     Button("Restore Chai and Janitor styles") {
                         for p in [StylePreset.chai, StylePreset.janitor] {
@@ -102,10 +104,10 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                 }
 
-                CardGroup(title: "Chats", footer: "Long-press a style to delete it.") {
+                CardGroup(title: "Chats") {
                     NavRow(title: "Font", value: store.settings.appFont.title) { FontPickerView() }
                     CardDivider()
                     PickerRow(title: "Chat text size", selection: $store.settings.generation.chatTextSize) {
@@ -164,14 +166,17 @@ struct SettingsView: View {
                     SliderRow(title: "DRY strength (0 = off)", value: $store.settings.generation.dryMultiplier, range: 0...2, step: 0.05)
                     CardDivider()
                     Button("Reset sampling to defaults") {
-                        let keepCtx = store.settings.generation.contextSize
-                        let keepTemplate = store.settings.generation.templateOverride
-                        store.settings.generation = GenerationSettings()
-                        store.settings.generation.contextSize = keepCtx
-                        store.settings.generation.templateOverride = keepTemplate
-                        stopText = store.settings.generation.stopStrings.joined(separator: "\n")
+                        let d = GenerationSettings()
+                        store.settings.generation.minP = d.minP
+                        store.settings.generation.topP = d.topP
+                        store.settings.generation.topK = d.topK
+                        store.settings.generation.repeatPenalty = d.repeatPenalty
+                        store.settings.generation.repeatLastN = d.repeatLastN
+                        store.settings.generation.dryMultiplier = d.dryMultiplier
+                        store.settings.generation.dryBase = d.dryBase
+                        store.settings.generation.dryAllowedLength = d.dryAllowedLength
                     }
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                 }
 
                 CardGroup(title: "Stop strings (one per line)", footer: "The reply is cut right before any of these. Good for phrases the model keeps ending with. {{user}} and {{char}} work here. Your-name lines like “\(store.settings.persona.name):” are always added.") {

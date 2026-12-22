@@ -73,7 +73,8 @@ struct CharacterBrowserView: View {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
                     Text("Imported \(name)").font(.subheadline.weight(.semibold))
                     Spacer()
-                    Button("Chat") { dismiss(); onOpenChat(id) }.buttonStyle(.borderedProminent)
+                    Button("Chat") { browser.notice = nil; if showDone { dismiss() }; onOpenChat(id) }
+                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 case .failed(let message):
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.scarlet)
                     Text(message).font(.footnote)
