@@ -28,9 +28,6 @@ targets:
     sources:
       - path: Ember
     dependencies:
-      # Downloaded by the GitHub workflow (see .github/workflows/build.yml)
-      - framework: Frameworks/llama.xcframework
-        embed: true
       - package: Zsign
         product: Zsign
       - package: Zip

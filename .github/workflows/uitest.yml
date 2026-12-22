@@ -10,9 +10,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Framework and project
         run: |
-          curl -fL --retry 3 -o llama.zip "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-xcframework.zip"
-          unzip -q llama.zip -d llama_tmp && mkdir -p Frameworks && mv llama_tmp/build-apple/llama.xcframework Frameworks/
-          ls Frameworks/llama.xcframework
           brew install xcodegen >/dev/null && xcodegen generate --spec project-ui.yml
       - name: Build
         run: |
