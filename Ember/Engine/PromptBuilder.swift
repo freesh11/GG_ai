@@ -122,6 +122,7 @@ struct PromptBuilder {
         for extra in [card.postHistoryInstructions, chatNote] where !extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             lines.append("[Note | " + extra + "]")
         }
+        if preset.systemPrompt == StylePreset.gemmaPrompt { lines.append("[Reply | " + preset.authorsNote + "]") }
         return macros(lines.joined(separator: "\n"))
     }
 
