@@ -627,7 +627,9 @@ namespace SystemHelper
                 }
                 if (results.Count == 0) throw new Exception("couldn't measure this model");
                 // A typical turn re-reads about 300 tokens and writes about 80.
-                var best = results.OrderBy(x => 300 / x.read + 80 / x.write).First();
+                double Turn((string engine, int threads, double read, double write) x) => 300 / x.read + 80 / x.write;
+                var best = results[0];
+                foreach (var x in results) if (Turn(x) < Turn(best) * 0.97) best = x; // a real gain, not noise
                 double start = results[0].write;
                 if (fast < cores)
                 {
