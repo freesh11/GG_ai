@@ -562,7 +562,7 @@ namespace SystemHelper
         public volatile bool Tuning;
         DateTime lastUse = DateTime.Now;
         /// The last reply, from the engine's own log: writing speed, reading speed and length.
-        public double WriteSpeed, ReadSpeedLast; public int WroteTokens;
+        public double WriteSpeed, ReadSpeedLast;
         public string EngineName => safeMode ? "Safe mode" : Cfg.Engine == "cuda" ? "NVIDIA" : "Vulkan";
 
         // shortcut: MoE is spotted by the "35B-A3B" style name, add a flag to the model list if one doesn't follow it.
@@ -577,7 +577,7 @@ namespace SystemHelper
             int n = int.Parse(m.Groups[2].Value);
             double speed = double.Parse(m.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
             if (m.Groups[1].Success) { if (n >= 16) ReadSpeedLast = speed; } // a handful of tokens says nothing about reading speed
-            else if (n >= 8) { WriteSpeed = speed; WroteTokens = n; }
+            else if (n >= 8) WriteSpeed = speed;
         }
 
         string TuneKey => Path.GetFileName(Cfg.Model) + "|" + Cfg.Context + "|" + Cfg.Gpu + "|b12774";

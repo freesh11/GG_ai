@@ -107,13 +107,14 @@ namespace SystemHelper
             }
             RestartButton.IsEnabled = helper.Cfg.Model != "" && !helper.Tuning;
 
-            if (helper.WriteSpeed > 0) { WriteText.Text = $"{helper.WriteSpeed:0.0}"; WriteSub.Text = $"tokens a second · {helper.WroteTokens} in the last reply"; }
+            if (helper.WriteSpeed > 0) { WriteText.Text = $"{helper.WriteSpeed:0.0}"; WriteSub.Text = "tokens a second"; }
             if (helper.ReadSpeedLast > 0) ReadText.Text = $"{helper.ReadSpeedLast:0}";
             EngineText.Text = helper.EngineName;
             EngineSub.Text = (helper.Cfg.Threads > 0 ? helper.Cfg.Threads : Cpu.Cores) + " CPU threads";
 
             TuneButton.IsEnabled = !helper.Tuning && helper.Cfg.Model != "" && !downloading;
-            TuneText.Text = helper.Tuning ? "Measuring. Chats pause for a few minutes, then start again by themselves."
+            TuneText.Text = helper.Tuning && downloading ? "Getting the engine made for NVIDIA cards to compare. You can keep chatting."
+                : helper.Tuning ? "Measuring. Chats pause for a few minutes, then start again by themselves."
                 : helper.Cfg.TuneNote != "" ? "Last result: " + helper.Cfg.TuneNote + "."
                 : "Finds the fastest engine and thread count for this PC. It doesn't change the model or how it replies. Takes a few minutes, and also runs by itself once when the PC is idle.";
 

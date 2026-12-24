@@ -33,10 +33,14 @@ jobs:
           chat; Start-Sleep 2; shot 03-after-chat
           foreach($n in 'Models','Phone','Settings'){ click $n; shot "04-$n" }
           click 'Home'; click 'Tune now'; Start-Sleep 5; shot 05-tuning-download
-          for($i=0;$i -lt 900;$i+=5){ Start-Sleep 5; $x=state; if($x -and $x.status -match 'Tuning'){ if(!$seen){shot 06-tuning; $seen=1} }; if($x.ready){break} }
+          for($i=0;$i -lt 900;$i+=5){ Start-Sleep 5; $x=state; if($x -and $x.status -match 'Tuning'){ if(!$seen){shot 06-tuning; $seen=1} }; if((Get-Content "$home2\config.txt") -match '^tuned=.+' -and $x.ready){break} }
           echo "tune took $i s"; Start-Sleep 2; shot 07-tuned; chat
           Get-Content "$home2\config.txt"
-          click 'Models'; click 'Use my-own-model'; Start-Sleep 2; waitReady 120; click 'Models'; shot 08-switched
+          Stop-Process -Name SystemHelper,SystemHelperService,SystemHelperMemory,SystemHelperNotes -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+          $bad=Get-ChildItem "$home2\engine-cuda" -Recurse -Filter SystemHelperService.exe | select -First 1
+          copy "$env:WINDIR\System32\nvidia-smi.exe" $bad.FullName -Force
+          (Get-Content "$home2\config.txt") -replace '^engine=.*','engine=cuda' | Set-Content "$home2\config.txt"
+          Start-Process out\SystemHelper.exe; Start-Sleep 5; waitReady 90; shot 08-recovered; chat
           # an engine that can't start with the fast settings must come back by itself
           Get-Process SystemHelperService | Select-Object ProcessName,PriorityClass,@{n='MB';e={[int]($_.WorkingSet64/1MB)}} | Format-Table
           Get-CimInstance Win32_Process -Filter "Name like 'SystemHelper%'" | select -Expand CommandLine
