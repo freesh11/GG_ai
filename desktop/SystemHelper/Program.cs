@@ -47,9 +47,11 @@ namespace SystemHelper
 
     class ModelInfo
     {
-        public string Title, File, Url, Template;
-        public ModelInfo(string title, string file, string url, string template) { Title = title; File = file; Url = url; Template = template; }
-        public override string ToString() => Title;
+        public string Title, File, Url, Template, Note;
+        /// Offered for download in the window when set; the others are only known by name.
+        public double SizeGB;
+        public ModelInfo(string title, string file, string url, string template, double sizeGB = 0, string note = "")
+        { Title = title; File = file; Url = url; Template = template; SizeGB = sizeGB; Note = note; }
     }
 
     class Config
@@ -62,6 +64,9 @@ namespace SystemHelper
         public bool Firewall;
         public string ModelTitle = "", ModelUrl = "", Template = "";
         public bool Compact = true, Gpu = true;
+        /// What Tune found fastest on this PC: "cuda" or "vulkan", CPU threads (0 = the engine's own choice), and for which model.
+        public string Engine = "vulkan", Tuned = "", TuneNote = "";
+        public int Threads;
 
         static string FilePath => Path.Combine(Helper.Home, "config.txt");
 
@@ -87,6 +92,10 @@ namespace SystemHelper
                     case "template": c.Template = v; break;
                     case "compact": c.Compact = v == "1"; break;
                     case "gpu": c.Gpu = v == "1"; break;
+                    case "engine": c.Engine = v == "cuda" ? "cuda" : "vulkan"; break;
+                    case "threads": int.TryParse(v, out c.Threads); break;
+                    case "tuned": c.Tuned = v; break;
+                    case "tunenote": c.TuneNote = v; break;
                 }
             }
             if (c.Port <= 0) c.Port = 8765;
@@ -97,7 +106,8 @@ namespace SystemHelper
         public void Save() => File.WriteAllLines(FilePath, new[] {
             "model=" + Model, "key=" + Key, "port=" + Port, "context=" + Context, "autostart=" + (AutoStart ? "1" : "0"), "firewall=" + (Firewall ? "1" : "0"),
             "modeltitle=" + ModelTitle, "modelurl=" + ModelUrl, "template=" + Template,
-            "compact=" + (Compact ? "1" : "0"), "gpu=" + (Gpu ? "1" : "0") });
+            "compact=" + (Compact ? "1" : "0"), "gpu=" + (Gpu ? "1" : "0"),
+            "engine=" + Engine, "threads=" + Threads, "tuned=" + Tuned, "tunenote=" + TuneNote });
     }
 
     class Helper : ApplicationContext
@@ -135,18 +145,26 @@ namespace SystemHelper
         readonly Side memorySide = new Side { Name = "memory engine", Exe = "SystemHelperMemory.exe", Port = 8767,
             Url = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf",
             File = "bge-small-en-v1.5-q8_0.gguf",
-            Args = "--embeddings --pooling cls -ngl 0 --device none -t 2 -c 2048 -b 2048 -ub 512" }; // 2 threads: leaves the CPU to chat
+            Args = "--embeddings --pooling cls -ngl 0 --device none -t 2 -c 2048 -b 2048 -ub 512 -cram 0" }; // 2 threads: leaves the CPU to chat
         // Qwen 3.5 4B writes the memory summary and facts so the chat model is never interrupted. Started after the
         // chat model so that one gets the graphics memory first; whatever doesn't fit on the GPU runs on the CPU.
         Side NotesSide => new Side { Name = "notes engine", Exe = "SystemHelperNotes.exe", Port = 8768,
             Url = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
             File = "Qwen3.5-4B-Q4_K_M.gguf",
-            Args = "-c 8192 -fa on -ctk q8_0 -ctv q8_0" + (Cfg.Gpu ? "" : " -ngl 0") };
+            Args = "-c 8192 -fa on -ctk q8_0 -ctv q8_0 -cram 0" + (Cfg.Gpu ? "" : " -ngl 0") };
         Side notesSide;
         readonly HttpClient sideHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
 
         // The phone's model list (Ember/Models/ModelManager.swift); the phone also sends its pick with its link.
         public static readonly ModelInfo[] Catalog = {
+            new ModelInfo("Gemma 4 26B StyleTune V2 · uncensored", "gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf",
+                "https://huggingface.co/mradermacher/gemma-4-26b-a4b-heretic-styletune-v2-head-i1-GGUF/resolve/main/gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf", "", 19.6, "Fresh, less clichéd roleplay writing."),
+            new ModelInfo("Melody1437 35B", "Melody1437-35B-A3B-Q4_K_M.gguf",
+                "https://huggingface.co/ReadyArt/Melody1437-35B-A3B-GGUF/resolve/main/Melody1437-35B-A3B-Q4_K_M.gguf", "chatml", 21.7, "Retrained for roleplay. The most Chai-like."),
+            new ModelInfo("Melody1437 35B · Q5 (smarter)", "Melody1437-35B-A3B-Q5_K_M-smart.gguf",
+                "https://huggingface.co/ReadyArt/Melody1437-35B-A3B-GGUF/resolve/main/Melody1437-35B-A3B-Q5_K_M.gguf", "chatml", 25.3, "Higher precision, a little slower. Needs most of 32 GB of RAM."),
+            new ModelInfo("Qwen 3.6 35B StyleTune", "Qwen3.6-35B-A3B-StyleTune.IQ4_XS.gguf",
+                "https://huggingface.co/mradermacher/Qwen3.6-35B-A3B-StyleTune-GGUF/resolve/main/Qwen3.6-35B-A3B-StyleTune.IQ4_XS.gguf", "chatml", 18.9, "Fresher, less repetitive writing style."),
             new ModelInfo("Lumimaid v0.2 8B", "Lumimaid-v0.2-8B-Q4_K_M-imat.gguf",
                 "https://huggingface.co/Lewdiculous/Lumimaid-v0.2-8B-GGUF-IQ-Imatrix/resolve/main/Lumimaid-v0.2-8B-Q4_K_M-imat.gguf", "llama3"),
             new ModelInfo("Mag-Mell 12B Uncensored", "MN-12B-Mag-Mell-R1-Uncensored.i1-IQ4_XS.gguf",
@@ -167,14 +185,14 @@ namespace SystemHelper
         const string ReleaseUrl = "https://github.com/freesh11/GG_ai/releases/download/desktop/";
         public volatile int LatestBuild;
         public volatile bool Updating;
-        System.Threading.Timer updateCheck;
+        System.Threading.Timer updateCheck, tuneCheck;
 
         public event Action StatusChanged;
         public string Status { get; private set; } = "Idle";
 
         readonly NotifyIcon tray;
         readonly ToolStripMenuItem statusItem;
-        readonly MainForm form;
+        readonly MainWindow window;
         readonly SynchronizationContext ui;
         readonly HttpClient http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         readonly HttpClient probe = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
@@ -201,8 +219,10 @@ namespace SystemHelper
             if (Cfg.Key == "") { Cfg.Key = NewKey(); Cfg.Save(); }
             InstallSelf();
 
-            form = new MainForm(this); // creating a control sets up the UI thread's context
-            ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+            ui = new WindowsFormsSynchronizationContext();
+            SynchronizationContext.SetSynchronizationContext(ui);
+            window = new MainWindow(this);
+            System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(window);
 
             statusItem = new ToolStripMenuItem(Status) { Enabled = false };
             var menu = new ContextMenuStrip();
@@ -211,13 +231,14 @@ namespace SystemHelper
             menu.Items.Add("Open", null, (s, e) => ShowWindow());
             menu.Items.Add("Restart", null, async (s, e) => await StartAsync());
             menu.Items.Add("Quit", null, (s, e) => Quit());
-            tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "System Helper", Visible = true, ContextMenuStrip = menu };
+            tray = new NotifyIcon { Icon = AppIcon, Text = "System Helper", Visible = true, ContextMenuStrip = menu };
             tray.DoubleClick += (s, e) => ShowWindow();
 
             new Thread(() => { while (true) { show.WaitOne(); ui.Post(_ => ShowWindow(), null); } }) { IsBackground = true }.Start();
 
             StartFinder();
             try { File.Delete(Path.Combine(Home, "SystemHelper.exe.old")); } catch { } // left by the last update
+            tuneCheck = new System.Threading.Timer(_ => ui.Post(__ => TuneWhenIdle(), null), null, 60_000, 60_000);
             updateCheck = new System.Threading.Timer(async _ => await CheckForUpdate(), null, 20_000, 6 * 3600 * 1000);
             if (!background || Cfg.Model == "") ShowWindow();
             if (Cfg.Model != "") _ = StartAsync();
@@ -276,9 +297,9 @@ namespace SystemHelper
         public void ShowWindow()
         {
             if (!Cfg.Firewall && !askedFirewall) { askedFirewall = true; AllowThroughFirewall(); }
-            form.Show();
-            form.WindowState = FormWindowState.Normal;
-            form.Activate();
+            window.Show();
+            window.WindowState = System.Windows.WindowState.Normal;
+            window.Activate();
         }
 
         void SetStatus(string s)
@@ -327,7 +348,7 @@ namespace SystemHelper
             try
             {
                 // Downloads happen while the current model keeps running; it's swapped only once the new one is here.
-                string exe = await EnsureEngine(cts.Token);
+                string exe = await EnsureEngine(cts.Token, safeMode ? "vulkan" : Cfg.Engine);
                 string model = await EnsureModel(cts.Token);
                 if (cts.IsCancellationRequested) return;
                 StopServer();
@@ -344,11 +365,13 @@ namespace SystemHelper
             }
         }
 
-        async Task<string> EnsureEngine(CancellationToken ct)
+        async Task<string> EnsureEngine(CancellationToken ct, string kind = "vulkan")
         {
-            string found = Directory.Exists(ServerDir)
-                ? Directory.GetFiles(ServerDir, EngineExe, SearchOption.AllDirectories).FirstOrDefault() : null;
+            string dir = kind == "cuda" ? CudaDir : ServerDir;
+            string found = Directory.Exists(dir)
+                ? Directory.GetFiles(dir, EngineExe, SearchOption.AllDirectories).FirstOrDefault() : null;
             if (found != null) return found;
+            if (kind == "cuda") return await GetCudaEngine(ct);
 
             string zip = Path.Combine(Home, "engine.zip");
             Exception last = null;
@@ -367,6 +390,28 @@ namespace SystemHelper
             string renamed = Path.Combine(Path.GetDirectoryName(server), EngineExe);
             File.Move(server, renamed);
             return renamed;
+        }
+
+        static readonly string CudaDir = Path.Combine(Home, "engine-cuda");
+
+        /// The same llama.cpp build made for NVIDIA cards (about 650 MB with NVIDIA's own libraries).
+        async Task<string> GetCudaEngine(CancellationToken ct)
+        {
+            const string from = "https://github.com/ggml-org/llama.cpp/releases/download/b12774/";
+            string fresh = CudaDir + ".new", zip = Path.Combine(Home, "engine-nvidia.zip");
+            if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
+            foreach (var name in new[] { "llama-b12774-bin-win-cuda-13.5-x64.zip", "cudart-llama-bin-win-cuda-13.5-x64.zip" })
+            {
+                try { File.Delete(zip + ".part"); } catch { } // two different files share this name: never resume one as the other
+                await Download(from + name, zip, "Getting the NVIDIA engine", ct);
+                await Task.Run(() => ZipFile.ExtractToDirectory(zip, fresh));
+                File.Delete(zip);
+            }
+            string server = Directory.GetFiles(fresh, "llama-server.exe", SearchOption.AllDirectories).First();
+            File.Move(server, Path.Combine(Path.GetDirectoryName(server), EngineExe));
+            if (Directory.Exists(CudaDir)) Directory.Delete(CudaDir, true);
+            Directory.Move(fresh, CudaDir); // only a complete engine ever gets this name
+            return Directory.GetFiles(CudaDir, EngineExe, SearchOption.AllDirectories).First();
         }
 
         // The engine tested with this app ships next to it; the same build straight from llama.cpp is the backup.
@@ -441,15 +486,21 @@ namespace SystemHelper
             // Flash attention always; 8-bit KV cache (half the memory) when compact is on.
             args += " -fa on" + (Cfg.Compact ? " -ctk q8_0 -ctv q8_0" : "");
             args += " -b 2048 -ub 1024"; // reads prompts in bigger chunks: faster "Reading chat…"
-            // Mixture-of-experts models (names like 35B-A3B): attention + KV cache on the GPU, the experts in RAM.
-            // Threads are left to llama.cpp, which already uses one per physical core.
-            // shortcut: MoE is spotted by the "-A3B" style name, add a flag to the model list if one doesn't follow it.
-            // Qwen 3.6 35B has 40 layers: the experts of 38 stay in RAM, the last 2 (~0.8-1 GB) go on the GPU, and the
-            // rest of the graphics memory stays free for the notes model. If it doesn't fit, --fit moves more to RAM.
-            // shortcut: 38 is tuned for Qwen 3.6 35B; a MoE model with more layers gets more on the GPU (fit still guards it).
-            if (Cfg.Gpu && Regex.IsMatch(Path.GetFileName(model), @"\d+B-A\d+(\.\d+)?B", RegexOptions.IgnoreCase))
-                args += " --n-cpu-moe 38";
+            args += " -cram 2048"; // saved prompts of other chats; the engine's own limit is 8 GB, which the model needs
+            bool moe = IsMoe(model);
             if (!Cfg.Gpu) args += " -ngl 0";
+            // Plain settings that always start, for when the fast ones didn't on this PC.
+            else if (safeMode) args += moe ? " --n-cpu-moe 99" : "";
+            // Mixture-of-experts models (names like 35B-A3B) are bigger than the graphics card: the engine puts attention and
+            // the KV cache there first, then as many layers' experts as fit, leaving room for the notes model.
+            else if (moe) args += " --fit on --fit-target " + NotesRoom;
+            if (!safeMode)
+            {
+                if (Cfg.Threads > 0) args += " -t " + Cfg.Threads;
+                args += " --prio 1";
+                // Copied into locked memory, so Windows can't push parts of the model back to disk while the PC sits idle.
+                if (FreeRam() > new FileInfo(model).Length + 4L * 1024 * 1024 * 1024) args += " --load-mode none";
+            }
             var p = new Process
             {
                 StartInfo = new ProcessStartInfo(exe, args)
@@ -461,11 +512,12 @@ namespace SystemHelper
                 EnableRaisingEvents = true,
             };
             Log("Starting engine: " + model);
-            DataReceivedEventHandler write = (s, e) => { if (e.Data != null) Log(e.Data); };
+            DataReceivedEventHandler write = (s, e) => { if (e.Data != null) { Log(e.Data); ReadSpeed(e.Data); } };
             p.OutputDataReceived += write;
             p.ErrorDataReceived += write;
             p.Exited += (s, e) => ui.Post(_ => OnExit(p), null);
             p.Start();
+            FullSpeed(p);
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             server = p;
@@ -494,11 +546,166 @@ namespace SystemHelper
         {
             if (quitting || p != server) return; // stopped on purpose
             server = null;
+            if (!ready && !safeMode) { safeMode = true; Log("The engine didn't start with the fast settings; using the plain ones"); }
             if (++restarts > 3) { SetStatus("The engine keeps stopping. Open the log to see why."); return; }
             SetStatus("The engine stopped. Restarting…");
             await Task.Delay(5000);
             if (server == null && !quitting) await StartAsync();
         }
+
+        // MARK: Speed
+
+        /// Graphics memory (MiB) left for the notes model, so it doesn't spill to the CPU and slow the next reply.
+        const int NotesRoom = 3300;
+        /// The fast settings didn't start here; plain ones until another model is picked or Tune runs.
+        bool safeMode;
+        public volatile bool Tuning;
+        DateTime lastUse = DateTime.Now;
+        /// The last reply, from the engine's own log: writing speed, reading speed and length.
+        public double WriteSpeed, ReadSpeedLast; public int WroteTokens;
+        public string EngineName => safeMode ? "Safe mode" : Cfg.Engine == "cuda" ? "NVIDIA" : "Vulkan";
+
+        // shortcut: MoE is spotted by the "35B-A3B" style name, add a flag to the model list if one doesn't follow it.
+        static bool IsMoe(string model) => Regex.IsMatch(Path.GetFileName(model), @"\d+B-A\d+(\.\d+)?B", RegexOptions.IgnoreCase);
+
+        static readonly Regex speedLine = new Regex(@"(prompt )?eval time =\s*[\d.]+ ms /\s*(\d+) (?:tokens|runs).*?([\d.]+) tokens per second");
+        void ReadSpeed(string line)
+        {
+            var m = speedLine.Match(line);
+            if (!m.Success) return;
+            lastUse = DateTime.Now;
+            int n = int.Parse(m.Groups[2].Value);
+            double speed = double.Parse(m.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
+            if (m.Groups[1].Success) { if (n >= 16) ReadSpeedLast = speed; } // a handful of tokens says nothing about reading speed
+            else if (n >= 8) { WriteSpeed = speed; WroteTokens = n; }
+        }
+
+        string TuneKey => Path.GetFileName(Cfg.Model) + "|" + Cfg.Context + "|" + Cfg.Gpu + "|b12774";
+
+        /// Tunes once per model, by itself, when nobody has touched the PC or chatted for 5 minutes.
+        void TuneWhenIdle()
+        {
+            if (Cfg.Tuned == TuneKey || Tuning || Updating || !IsReady || dlFile != "") return;
+            if (window.IsVisible || IdleTime() < TimeSpan.FromMinutes(5) || DateTime.Now - lastUse < TimeSpan.FromMinutes(5)) return;
+            _ = TuneAsync();
+        }
+
+        /// Measures this model on this PC with each engine and thread count, and keeps the fastest. Same model, same
+        /// precision, same context: only where and how the maths runs changes, so replies stay as good.
+        public async Task TuneAsync()
+        {
+            if (Tuning || Cfg.Model == "") return;
+            work?.Cancel();
+            var cts = work = new CancellationTokenSource();
+            Tuning = true;
+            lastError = "";
+            bool replaced = false;
+            try
+            {
+                string model = await EnsureModel(cts.Token);
+                var engines = new List<string> { "vulkan" };
+                if (Cfg.Gpu && Nvidia.Present) engines.Add("cuda");
+                var exes = new Dictionary<string, string>();
+                foreach (var kind in engines)
+                    try { exes[kind] = await EnsureEngine(cts.Token, kind); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex) { Log("Tune: no " + kind + " engine: " + Describe(ex)); }
+
+                StopServer();
+                KillStrays();
+                if (notesSide != null) { KillSide(notesSide); notesSide = null; }
+                int cores = Cpu.Cores, fast = Cpu.FastCores;
+                var results = new List<(string engine, int threads, double read, double write)>();
+                int step = 0, steps = exes.Count + (fast < cores ? 1 : 0);
+                foreach (var e in exes)
+                {
+                    SetStatus($"Tuning for this PC… step {++step} of {steps}");
+                    var r = await Bench(e.Value, model, "-p 1024 -n 64", cores.ToString(), cts.Token);
+                    double read = r.Where(x => x.prompt > 0).Select(x => x.speed).FirstOrDefault(), write = r.Where(x => x.prompt == 0).Select(x => x.speed).FirstOrDefault();
+                    Log($"Tune: {e.Key}, {cores} threads: reads {read:0.0}, writes {write:0.0} tokens a second");
+                    if (read > 0 && write > 0) results.Add((e.Key, cores, read, write));
+                }
+                if (results.Count == 0) throw new Exception("couldn't measure this model");
+                // A typical turn re-reads about 300 tokens and writes about 80.
+                var best = results.OrderBy(x => 300 / x.read + 80 / x.write).First();
+                double start = results[0].write;
+                if (fast < cores)
+                {
+                    SetStatus($"Tuning for this PC… step {++step} of {steps}");
+                    string counts = string.Join(",", new[] { fast, (fast + cores) / 2 }.Distinct());
+                    foreach (var x in await Bench(exes[best.engine], model, "-p 0 -n 64", counts, cts.Token))
+                    {
+                        Log($"Tune: {best.engine}, {x.threads} threads: writes {x.speed:0.0} tokens a second");
+                        if (x.speed > best.write * 1.02) best = (best.engine, x.threads, best.read, x.speed); // 2%: more than noise
+                    }
+                }
+                Cfg.Engine = best.engine;
+                Cfg.Threads = best.threads == cores ? 0 : best.threads;
+                Cfg.TuneNote = best.write > start * 1.02 ? $"{best.write:0.0} tokens a second, was {start:0.0}" : $"{best.write:0.0} tokens a second, already the fastest setup";
+                safeMode = false;
+            }
+            catch (OperationCanceledException) { replaced = true; } // another model was picked meanwhile
+            catch (Exception ex) { Log("Tune failed: " + ex); Cfg.TuneNote = "couldn't measure it (" + Describe(ex).Replace("\r", " ").Replace("\n", " ") + ")"; }
+            finally { Tuning = false; dlFile = ""; }
+            if (replaced || quitting) return;
+            Cfg.Tuned = TuneKey; // also after a failure, so it doesn't try again every few minutes
+            Cfg.Save();
+            restarts = 0;
+            await StartAsync();
+        }
+
+        /// Runs llama.cpp's own benchmark, which ships with the engine.
+        async Task<List<(int prompt, int threads, double speed)>> Bench(string engine, string model, string test, string threads, CancellationToken ct)
+        {
+            string exe = Path.Combine(Path.GetDirectoryName(engine), "llama-bench.exe");
+            string gpu = !Cfg.Gpu ? "-ngl 0" : IsMoe(model) ? $"-fitt {NotesRoom} -fitc {Cfg.Context}" : $"-fitt 1024 -fitc {Cfg.Context}";
+            string args = $"-m \"{model}\" {test} -t {threads} {gpu} -fa on" + (Cfg.Compact ? " -ctk q8_0 -ctv q8_0" : "") + " -b 2048 -ub 1024 -r 2 -o json --prio 1";
+            var list = new List<(int, int, double)>();
+            using (var p = new Process { StartInfo = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) } })
+            {
+                var errors = new StringBuilder();
+                p.ErrorDataReceived += (s, e) => { if (e.Data != null && errors.Length < 4000) errors.AppendLine(e.Data); };
+                p.Start();
+                FullSpeed(p);
+                p.BeginErrorReadLine();
+                using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    limit.CancelAfter(TimeSpan.FromMinutes(8));
+                    using (limit.Token.Register(() => { try { p.Kill(); } catch { } }))
+                    {
+                        string json = await p.StandardOutput.ReadToEndAsync();
+                        await Task.Run(() => p.WaitForExit());
+                        ct.ThrowIfCancellationRequested();
+                        object[] rows = null;
+                        try { rows = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json) as object[]; } catch { }
+                        if (rows == null) { Log("Benchmark gave no result: " + errors); return list; }
+                        foreach (var row in rows.OfType<Dictionary<string, object>>())
+                            list.Add((Convert.ToInt32(row["n_prompt"]), Convert.ToInt32(row["n_threads"]), Convert.ToDouble(row["avg_ts"])));
+                    }
+                }
+            }
+            return list;
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct Throttle { public uint Version, Control, State; }
+        [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr process, int kind, ref Throttle info, int size);
+        /// Windows 11 slows down windowless programs ("efficiency mode"); the engine is one, so opt it out.
+        static void FullSpeed(Process p)
+        {
+            var t = new Throttle { Version = 1, Control = 1, State = 0 };
+            try { SetProcessInformation(p.Handle, 4, ref t, Marshal.SizeOf(t)); } catch { } // Windows 10 1709 and newer
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+        static TimeSpan IdleTime()
+        {
+            var i = new LastInput { Size = 8 };
+            return GetLastInputInfo(ref i) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - i.Time)) : TimeSpan.Zero;
+        }
+
+        static long FreeRam() => (long)Ram.Read().free;
 
         void StopServer()
         {
@@ -526,6 +733,7 @@ namespace SystemHelper
                 string args = $"-m \"{model}\" {side.Args} --host 127.0.0.1 --port {side.Port} -np 1 --no-webui";
                 side.P = Process.Start(new ProcessStartInfo(exe, args)
                     { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe) });
+                try { side.P.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { } // a reply always comes first
                 Log("Started " + side.Name);
                 for (int i = 0; i < 120 && side.Running; i++)
                 {
@@ -598,7 +806,7 @@ namespace SystemHelper
             KillSide(memorySide);
             if (notesSide != null) KillSide(notesSide);
             tray.Visible = false;
-            form.Close();
+            window.Close();
             ExitThread();
         }
 
@@ -692,14 +900,7 @@ namespace SystemHelper
                     else if (path.StartsWith("/memory-chat")) (code, body) = MemoryChat(input, path.Contains("light"));
                     else if (path.StartsWith("/cancel"))
                     {
-                        ui.Post(async _ =>
-                        {
-                            work?.Cancel();
-                            dlFile = "";
-                            if (previous != null) { Cfg.Model = previous.Model; Cfg.ModelTitle = previous.ModelTitle; Cfg.ModelUrl = previous.ModelUrl; Cfg.Template = previous.Template; Cfg.Save(); previous = null; }
-                            SetStatus("Download stopped.");
-                            if (server == null && Cfg.Model != "") await StartAsync();
-                        }, null);
+                        ui.Post(async _ => await CancelDownload(), null);
                         body = "{}";
                     }
                     else { code = 404; body = "{}"; }
@@ -768,7 +969,8 @@ namespace SystemHelper
                     previous = new Config { Model = Cfg.Model, ModelTitle = Cfg.ModelTitle, ModelUrl = Cfg.ModelUrl, Template = Cfg.Template };
                 Cfg.Model = file; Cfg.ModelTitle = title; Cfg.ModelUrl = url; Cfg.Template = template;
                 Cfg.Save();
-                form.Fill();
+                safeMode = false;
+                window.FillModels();
                 await StartAsync();
             }, null);
             return (200, "{}");
@@ -795,6 +997,54 @@ namespace SystemHelper
         static string Json(string s) => (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
 
         // MARK: Helpers
+
+        /// Files in the models folder, newest first (some may be the user's own).
+        public string[] OnDisk() => new DirectoryInfo(ModelsDir).GetFiles("*.gguf").OrderByDescending(f => f.LastWriteTime).Select(f => f.Name).ToArray();
+        public static string ModelsFolder => ModelsDir;
+        public string CurrentTitle => Cfg.Model == "" ? "No model yet" : Title();
+
+        /// Switches from the PC's own window: a file in the models folder, a full path, or a catalog model to download.
+        public async Task UseHere(string file)
+        {
+            if (Cfg.Model != file && previous == null)
+                previous = new Config { Model = Cfg.Model, ModelTitle = Cfg.ModelTitle, ModelUrl = Cfg.ModelUrl, Template = Cfg.Template };
+            Cfg.Model = file;
+            Cfg.ModelTitle = Cfg.ModelUrl = Cfg.Template = "";
+            Cfg.Save();
+            safeMode = false;
+            window.FillModels();
+            await StartAsync();
+        }
+
+        /// Stops a download and goes back to the model from before.
+        public async Task CancelDownload()
+        {
+            work?.Cancel();
+            dlFile = "";
+            if (previous != null) { Cfg.Model = previous.Model; Cfg.ModelTitle = previous.ModelTitle; Cfg.ModelUrl = previous.ModelUrl; Cfg.Template = previous.Template; Cfg.Save(); previous = null; }
+            window.FillModels();
+            SetStatus("Download stopped.");
+            if (server == null && Cfg.Model != "") await StartAsync();
+            else if (IsReady) SetStatus("Running · " + Title());
+        }
+
+        /// A small drawn icon, so nothing extra ships with the exe.
+        public static readonly Icon AppIcon = DrawIcon();
+        static Icon DrawIcon()
+        {
+            using (var bmp = new Bitmap(64, 64))
+            using (var g = Graphics.FromImage(bmp))
+            using (var path = new System.Drawing.Drawing2D.GraphicsPath())
+            using (var back = new SolidBrush(Color.FromArgb(255, 59, 92)))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                path.AddArc(2, 2, 32, 32, 180, 90); path.AddArc(30, 2, 32, 32, 270, 90);
+                path.AddArc(30, 30, 32, 32, 0, 90); path.AddArc(2, 30, 32, 32, 90, 90); path.CloseFigure();
+                g.FillPath(back, path);
+                g.FillPolygon(Brushes.White, new[] { new Point(36, 10), new Point(18, 36), new Point(30, 36), new Point(27, 54), new Point(46, 27), new Point(34, 27) });
+                return Icon.FromHandle(bmp.GetHicon());
+            }
+        }
 
         public string Address => LanIP() + (Cfg.Port == 8765 ? "" : ":" + Cfg.Port);
 
@@ -845,239 +1095,6 @@ namespace SystemHelper
                 Log("Firewall rule " + (ok ? "added" : "failed, exit code " + p.ExitCode));
                 ui.Post(_ => { Cfg.Firewall = ok; Cfg.Save(); if (ok) SetStatus("Your phone can now find this PC. " + Status); }, null);
             });
-        }
-    }
-
-    class MainForm : Form
-    {
-        static readonly Color Bg = Color.FromArgb(20, 21, 25), CardBg = Color.FromArgb(30, 32, 38), Input = Color.FromArgb(40, 43, 51),
-            Line = Color.FromArgb(52, 56, 66), Ink = Color.FromArgb(232, 233, 238), Dim = Color.FromArgb(150, 154, 168),
-            Accent = Color.FromArgb(139, 124, 246), Good = Color.FromArgb(74, 222, 128), Busy = Color.FromArgb(251, 191, 36),
-            Bad = Color.FromArgb(248, 113, 113);
-        const int W = 420; // card width
-        const string OwnFile = "My own .gguf file…";
-
-        readonly Helper helper;
-        readonly FlowLayoutPanel root = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-        readonly Label dot = new Label { AutoSize = true, Text = "●", Font = new Font("Segoe UI", 13f), Margin = new Padding(0, 0, 6, 0) };
-        readonly Label status = new Label { AutoSize = true, MaximumSize = new Size(W - 70, 0), Font = new Font("Segoe UI Semibold", 10.5f), Margin = new Padding(0, 3, 0, 0) };
-        readonly Panel track = new Panel { Width = W - 32, Height = 4, BackColor = Line, Margin = new Padding(0, 12, 0, 0), Visible = false };
-        readonly Panel fill = new Panel { Height = 4, Width = 0, BackColor = Accent };
-        readonly Label progress = new Label { AutoSize = true, ForeColor = Dim, Margin = new Padding(0, 6, 0, 0), Visible = false };
-        readonly ComboBox models = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = W - 32, BackColor = Input, ForeColor = Ink, Margin = new Padding(0, 0, 0, 10) };
-        readonly Label address = Mono(), key = Mono();
-        readonly Label updateText = new Label { AutoSize = true, ForeColor = Dim, Margin = new Padding(0, 6, 0, 0) };
-        readonly Button updateButton;
-        readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 500 };
-
-        static Label Mono() => new Label { AutoSize = true, Font = new Font("Consolas", 12f), ForeColor = Color.White, Margin = new Padding(0, 0, 10, 0) };
-
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-
-        public MainForm(Helper helper)
-        {
-            this.helper = helper;
-            Text = "System Helper";
-            Icon = SystemIcons.Application;
-            Font = new Font("Segoe UI", 9.75f);
-            BackColor = Bg;
-            ForeColor = Ink;
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            AutoSize = true;
-            AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            Padding = new Padding(20, 16, 20, 18);
-            Controls.Add(root);
-
-            // Header
-            var header = Row();
-            header.Controls.Add(new Label { Text = "System Helper", AutoSize = true, Font = new Font("Segoe UI Semibold", 15f), Margin = new Padding(0, 0, 0, 8) });
-            root.Controls.Add(header);
-
-            // Status
-            var statusCard = Card(null);
-            var line = Row();
-            line.Controls.Add(dot);
-            line.Controls.Add(status);
-            statusCard.Controls.Add(line);
-            track.Controls.Add(fill);
-            statusCard.Controls.Add(track);
-            statusCard.Controls.Add(progress);
-
-            // Model
-            var modelCard = Card("Model");
-            modelCard.Controls.Add(models);
-            var modelButtons = Row();
-            modelButtons.Controls.Add(Btn("Use this model", true, UseModel));
-            modelButtons.Controls.Add(Btn("Restart", false, async () => await helper.StartAsync()));
-            modelCard.Controls.Add(modelButtons);
-
-            // Phone
-            var phoneCard = Card("Phone");
-            phoneCard.Controls.Add(Hint("Your phone finds this PC by itself on the same Wi-Fi after you unlock it. To set it up by hand, enter these in Settings › Computer."));
-            phoneCard.Controls.Add(Field("Address", address));
-            phoneCard.Controls.Add(Field("Key", key));
-            phoneCard.Controls.Add(Link("Phone can't connect? Allow it through the firewall", helper.AllowThroughFirewall));
-
-            // App
-            var appCard = Card("App");
-            var autostart = new CheckBox { Text = "Start when I sign in", AutoSize = true, Checked = helper.Cfg.AutoStart, ForeColor = Ink, Margin = new Padding(0, 0, 0, 6) };
-            autostart.CheckedChanged += (s, e) => helper.SetAutoStart(autostart.Checked);
-            appCard.Controls.Add(autostart);
-            var updateRow = Row();
-            updateRow.Controls.Add(updateText);
-            updateButton = Btn("Update now", true, async () => await helper.UpdateAsync());
-            updateRow.Controls.Add(updateButton);
-            appCard.Controls.Add(updateRow);
-            var links = Row();
-            links.Controls.Add(Link("Check for updates", async () => { updateText.Text = "Checking…"; await helper.CheckForUpdate(); Refresh2(); }));
-            links.Controls.Add(Link("Open log", () => { if (File.Exists(Helper.LogPath)) Process.Start("notepad.exe", "\"" + Helper.LogPath + "\""); }));
-            appCard.Controls.Add(links);
-
-            helper.StatusChanged += Refresh2;
-            tick.Tick += (s, e) => Refresh2();
-            Fill();
-        }
-
-        // MARK: Building blocks
-
-        FlowLayoutPanel Card(string title)
-        {
-            if (title != null)
-                root.Controls.Add(new Label { Text = title.ToUpperInvariant(), AutoSize = true, ForeColor = Dim,
-                                             Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(2, 14, 0, 6) });
-            var card = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(W, 0), MaximumSize = new Size(W, 0), BackColor = CardBg,
-                Padding = new Padding(16, 14, 16, 14), Margin = new Padding(0),
-            };
-            root.Controls.Add(card);
-            return card;
-        }
-
-        static FlowLayoutPanel Row() => new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, Margin = new Padding(0) };
-
-        static Label Hint(string text) => new Label { Text = text, AutoSize = true, MaximumSize = new Size(W - 32, 0), ForeColor = Dim, Margin = new Padding(0, 0, 0, 10) };
-
-        Control Field(string name, Label value)
-        {
-            var row = Row();
-            row.Margin = new Padding(0, 0, 0, 8);
-            row.Controls.Add(new Label { Text = name, AutoSize = false, Width = 64, ForeColor = Dim, Margin = new Padding(0, 4, 0, 0) });
-            row.Controls.Add(value);
-            row.Controls.Add(Link("Copy", () => { if (value.Text != "") Clipboard.SetText(value.Text); }));
-            return row;
-        }
-
-        Button Btn(string text, bool primary, Action click)
-        {
-            var b = new Button
-            {
-                Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
-                BackColor = primary ? Accent : Input, ForeColor = Color.White, Padding = new Padding(10, 3, 10, 3), Margin = new Padding(0, 0, 8, 0),
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(156, 143, 248) : Line;
-            b.Click += (s, e) => click();
-            return b;
-        }
-
-        static LinkLabel Link(string text, Action click)
-        {
-            var l = new LinkLabel
-            {
-                Text = text, AutoSize = true, LinkColor = Accent, ActiveLinkColor = Color.White, VisitedLinkColor = Accent,
-                LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(0, 4, 14, 0),
-            };
-            l.LinkClicked += (s, e) => click();
-            return l;
-        }
-
-        // MARK: Live state
-
-        /// Also called when the phone switches the model.
-        public void Fill()
-        {
-            models.Items.Clear();
-            models.Items.AddRange(Helper.Catalog);
-            models.Items.Add(OwnFile);
-            var current = Helper.Catalog.FirstOrDefault(m => m.File == helper.Cfg.Model);
-            if (current != null) models.SelectedItem = current;
-            else if (helper.Cfg.Model != "")
-            {
-                models.Items.Insert(0, helper.Cfg.ModelTitle != "" ? helper.Cfg.ModelTitle : Path.GetFileName(helper.Cfg.Model));
-                models.SelectedIndex = 0;
-            }
-            else models.SelectedIndex = 0;
-            Refresh2();
-        }
-
-        void Refresh2()
-        {
-            if (IsDisposed) return;
-            address.Text = helper.Address;
-            key.Text = helper.Cfg.Key;
-            status.Text = helper.Status;
-            var d = helper.Downloading;
-            dot.ForeColor = helper.Error != "" || helper.Status.StartsWith("Problem") || helper.Status.StartsWith("Update failed") ? Bad
-                : helper.IsReady && d.file == "" ? Good : Busy;
-            bool downloading = d.file != "" && d.total > 0;
-            track.Visible = progress.Visible = downloading;
-            if (downloading)
-            {
-                fill.Width = (int)(track.Width * Math.Min(1.0, (double)d.done / d.total));
-                progress.Text = $"{d.done / 1e9:0.0} of {d.total / 1e9:0.0} GB";
-            }
-            bool newer = Helper.Build > 0 && helper.LatestBuild > Helper.Build;
-            updateText.Text = helper.Updating ? "Updating… System Helper restarts by itself."
-                : Helper.Build == 0 ? "Development build"
-                : newer ? $"Build {helper.LatestBuild} is available (you have {Helper.Build})."
-                : $"Up to date · build {Helper.Build}";
-            updateButton.Visible = newer && !helper.Updating;
-        }
-
-        async void UseModel()
-        {
-            string choice;
-            bool fromList = true;
-            if (models.SelectedItem is ModelInfo m) choice = m.File;
-            else if ((models.SelectedItem as string) == OwnFile)
-            {
-                using (var d = new OpenFileDialog { Filter = "GGUF models (*.gguf)|*.gguf", Title = "Choose a model" })
-                {
-                    if (d.ShowDialog(this) != DialogResult.OK) return;
-                    choice = d.FileName;
-                }
-            }
-            else { choice = helper.Cfg.Model; fromList = false; } // the model already in use
-            helper.Cfg.Model = choice;
-            if (fromList) helper.Cfg.ModelTitle = helper.Cfg.ModelUrl = helper.Cfg.Template = "";
-            helper.Cfg.Save();
-            await helper.StartAsync();
-        }
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            int on = 1; // dark title bar (Windows 10 20H1 and newer; ignored elsewhere)
-            try { DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int)); } catch { }
-        }
-
-        protected override void OnVisibleChanged(EventArgs e)
-        {
-            base.OnVisibleChanged(e);
-            helper.PairingOpen = Visible;
-            tick.Enabled = Visible;
-            if (Visible) Refresh2(); // Wi-Fi may have changed
-        }
-
-        protected override void OnFormClosing(FormClosingEventArgs e)
-        {
-            // Closing the window keeps it running in the tray.
-            if (!helper.Quitting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); helper.WindowHidden(); }
-            base.OnFormClosing(e);
         }
     }
 }

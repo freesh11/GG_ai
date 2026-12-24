@@ -4,6 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <LangVersion>latest</LangVersion>
     <AssemblyName>SystemHelper</AssemblyName>
     <RootNamespace>SystemHelper</RootNamespace>
@@ -19,5 +20,6 @@
     <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="WindowsFormsIntegration" />
   </ItemGroup>
 </Project>
