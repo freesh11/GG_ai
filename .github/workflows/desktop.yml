@@ -33,7 +33,7 @@ jobs:
         run: |
           curl -fL --retry 3 -o out/engine.zip \
             "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip"
-          unzip -l out/engine.zip | grep -q "llama-server.exe"
+          python -c "import zipfile; assert any(n.endswith('llama-server.exe') for n in zipfile.ZipFile('out/engine.zip').namelist())"
           ls -l out/engine.zip
 
       - uses: actions/upload-artifact@v4
