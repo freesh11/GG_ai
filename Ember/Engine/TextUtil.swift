@@ -57,6 +57,52 @@ enum TextUtil {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Rewrites a reply as *actions* and "speech": every word in one or the other, marks closed, no markdown or em-dashes.
+    static func roleplayFormat(_ text: String) -> String {
+        var t = text
+        for (from, to) in [("“", "\""), ("”", "\""), ("„", "\""), ("**", "*"), ("__", ""), ("`", "")] { t = t.replacingOccurrences(of: from, with: to) }
+        t = t.replacingOccurrences(of: #"(?m)^\s*(#{1,6}|[-•>])\s+"#, with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s*—\s*(?=["*]|$)"#, with: "...", options: .regularExpression) // cut off mid-line
+        t = t.replacingOccurrences(of: #"\s*—\s*"#, with: ", ", options: .regularExpression)
+        t = String(t.unicodeScalars.filter { !$0.properties.isEmojiPresentation && $0.value != 0xFE0F })
+        return t.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .map(formatParagraph).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    private static func formatParagraph(_ text: String) -> String {
+        guard text.contains("\"") || text.contains("*") else { return text } // no marks at all: can't tell speech from action
+        let anyQuotes = text.contains("\"")
+        var parts: [(speech: Bool, text: String)] = []
+        func add(_ speech: Bool, _ raw: String) {
+            var s = raw.trimmingCharacters(in: .whitespaces)
+            if !speech { while let f = s.first, ",.;:".contains(f), !s.hasPrefix("..") { s = String(s.dropFirst()).trimmingCharacters(in: .whitespaces) } }
+            guard s.contains(where: { $0.isLetter || $0.isNumber || "♡~?!".contains($0) }) || s.hasPrefix("..") else { return }
+            if let last = parts.last, last.speech == speech, !speech { parts[parts.count - 1].text += " " + s } else { parts.append((speech, s)) }
+        }
+        let chars = Array(text)
+        var buffer = "", inAction = false, i = 0
+        while i < chars.count {
+            if chars[i] == "\"" {
+                let end = chars[(i + 1)...].firstIndex(of: "\"") ?? chars.count
+                let inside = String(chars[(i + 1)..<end])
+                // A quoted word in narration (her "study" corner) isn't speech.
+                if inAction, end < chars.count, inside.split(separator: " ").count == 1, let l = inside.last, l.isLetter {
+                    buffer += "'" + inside + "'"
+                } else {
+                    add(!(anyQuotes || inAction), buffer); buffer = ""
+                    add(true, inside.replacingOccurrences(of: "*", with: ""))
+                }
+                i = end + 1
+            } else if chars[i] == "*" {
+                // Outside asterisks: narration when the paragraph has quotes, otherwise it's the speech.
+                add(!(anyQuotes || inAction), buffer); buffer = ""
+                inAction.toggle(); i += 1
+            } else { buffer.append(chars[i]); i += 1 }
+        }
+        add(!(anyQuotes || inAction), buffer)
+        return parts.map { $0.speech ? "\"\($0.text)\"" : "*\($0.text)*" }.joined(separator: " ")
+    }
+
     /// Chai style: a reply never ends on a question to the user. Drops the final sentence if it's a question,
     /// keeping the quote and action marks balanced; leaves the reply alone if little would be left.
     static func dropClosingQuestion(_ text: String) -> String {

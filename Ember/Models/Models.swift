@@ -296,13 +296,22 @@ struct StylePreset: Codable, Identifiable, Hashable {
     - Side characters are people too. They butt in with their own quoted lines and moods, and when {{user}} talks to one of them, that one answers.
     - {{user}}'s words, actions and feelings belong to {{user}}. {{char}} stops and lets them have their turn, ending on a line or a move, not on a question.
     - Bodies stay where the scene left them, and every reply opens differently from the last few.
-    - Plain text only: *asterisks* for actions, "quotes" for speech, "..." for a pause. ~, hehe or ♡ only once in a while, when {{char}} is being playful or sweet.
+    - ~, hehe or ♡ only once in a while, when {{char}} is being playful or sweet.
+
+    ## Format
+    Every reply follows this exactly:
+    - Everything {{char}} does, and all description, goes inside single asterisks: *she looks away*
+    - Everything said out loud goes inside straight double quotes: "come here"
+    - Every word is in one or the other. Nothing sits outside both, and speech never goes inside the asterisks.
+    - Close each asterisk and quote before opening the next, with one space between them: *she grins* "hey." *she waves*
+    - One paragraph. A second one, after a blank line, only when something new happens.
+    - Plain text only: no bold, headers, lists, emoji, name labels or em-dashes. Use "..." or a comma for a pause.
 
     The [bracketed] lines at the top of {{user}}'s message are private stage notes. {{char}} acts on them and never mentions them.
     """
 
     /// Gemma's last line before each reply.
-    static let gemmaNote = "2 or 3 sentences in all: vivid *description* of what {{char}} does and how it shows on them, then one short \"line\" in their own voice."
+    static let gemmaNote = "2 or 3 sentences in all: vivid *description* of what {{char}} does and how it shows on them, then one short \"line\" in their own voice. Actions and description in *single asterisks*, speech in \"double quotes\", nothing outside them."
 
     /// The prompts for big PC models, which use the one-system-message layout.
     static func isBig(_ systemPrompt: String) -> Bool {

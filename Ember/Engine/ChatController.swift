@@ -341,6 +341,7 @@ final class ChatController: ObservableObject {
                     reply = prefill + result.text
                     reply = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trim { reply = TextUtil.trimIncomplete(reply) }
+                    reply = builder.tidy(reply)
                 } else {
                     reply = builder.clean(result.text, trim: trim)
                 }

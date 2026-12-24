@@ -460,6 +460,9 @@ struct PromptBuilder {
     }
 
     /// Cleans up a finished reply.
+    /// Gemma drifts from *action* "speech" (bold, narration without asterisks, speech inside them), so put it back.
+    func tidy(_ text: String) -> String { preset.systemPrompt == StylePreset.gemmaPrompt ? TextUtil.roleplayFormat(text) : text }
+
     func clean(_ raw: String, trim: Bool) -> String {
         var t = TextUtil.stripThink(raw)
         // Drop a leading "Name:" the model sometimes adds.
@@ -468,6 +471,6 @@ struct PromptBuilder {
         }
         t = t.trimmingCharacters(in: .whitespacesAndNewlines)
         if trim { t = TextUtil.trimIncomplete(t) }
-        return t
+        return tidy(t)
     }
 }
