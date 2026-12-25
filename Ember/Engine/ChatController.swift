@@ -345,6 +345,7 @@ final class ChatController: ObservableObject {
                 } else {
                     reply = builder.clean(result.text, trim: trim)
                 }
+                if preset.systemPrompt == StylePreset.gemmaPrompt && !interrupted { reply = TextUtil.dropSpokenQuestion(reply) }
                 if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
                 // Qwen 35B Chai replies are 2 paragraphs at most, even if the model writes more.
                 if full && !interrupted {

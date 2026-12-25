@@ -103,6 +103,22 @@ enum TextUtil {
         return parts.map { $0.speech ? "\"\($0.text)\"" : "*\($0.text)*" }.joined(separator: " ")
     }
 
+    /// Drops the questions that end the last spoken line, even with an action after it: "sit. you coming?" *she grins*.
+    /// Leaves the reply alone if nothing would be left.
+    static func dropSpokenQuestion(_ text: String) -> String {
+        guard let quote = text.range(of: #""[^"]*"(?=[^"]*$)"#, options: .regularExpression) else { return text }
+        var line = String(text[quote].dropFirst().dropLast())
+        let asked = #"(^|[.!?…~]\s+)[^.!?…~]*\?[!?]*\s*$"#
+        while line.range(of: asked, options: .regularExpression) != nil {
+            line = line.replacingOccurrences(of: asked, with: "$1", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        }
+        let spoken = line.contains(where: \.isLetter) ? "\"" + line + "\"" : ""
+        let out = text.replacingCharacters(in: quote, with: spoken)
+            .replacingOccurrences(of: #"\*[ ]{2,}\*"#, with: " ", options: .regularExpression) // two actions now side by side
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return out.contains(where: \.isLetter) ? out : text
+    }
+
     /// Chai style: a reply never ends on a question to the user. Drops the final sentence if it's a question,
     /// keeping the quote and action marks balanced; leaves the reply alone if little would be left.
     static func dropClosingQuestion(_ text: String) -> String {
