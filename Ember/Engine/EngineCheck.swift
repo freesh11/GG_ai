@@ -79,7 +79,7 @@ enum EngineCheck {
             }
             if preset.systemPrompt == StylePreset.gemmaPrompt {
                 nodes.append(part("Gemma prompt", "## How {{char}} replies",
-                                  "character, world, memory and reply rules"))
+                                  "personality read from the card: " + Personality(card: card, opening: builder.opening, pronouns: builder.charPronouns).manner.map { String($0.prefix { $0 != ":" }) }.joined(separator: "; ")))
                 var rules = part("Plain text", "Plain text only", "no markdown, emoji or em-dashes")
                 rules.children.append(Node(state: .ok, name: "Repeat guard",
                                            detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))

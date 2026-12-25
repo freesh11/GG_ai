@@ -87,6 +87,11 @@ struct PromptBuilder {
             .replacingOccurrences(of: "{{char_persona}}", with: orNone(traits))
             .replacingOccurrences(of: "{{world_context}}", with: orNone(world.filter { !$0.isEmpty }.joined(separator: "\n")))
             .replacingOccurrences(of: "{{long_term_memory}}", with: orNone(memory))
+        if preset.systemPrompt == StylePreset.gemmaPrompt {
+            let p = Personality(card: card, opening: opening, pronouns: charPronouns)
+            sys = sys.replacingOccurrences(of: "{{personality}}", with: p.text)
+                .replacingOccurrences(of: "{{samples}}", with: p.samples.joined(separator: "\n\n"))
+        }
         let cardSys = card.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cardSys.isEmpty { sys += "\n\n" + cardSys.replacingOccurrences(of: "{{original}}", with: "") }
         // Kept from the app: the 18+ switch and adults-only rule.
@@ -122,7 +127,10 @@ struct PromptBuilder {
         for extra in [card.postHistoryInstructions, chatNote] where !extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             lines.append("[Note | " + extra + "]")
         }
-        if preset.systemPrompt == StylePreset.gemmaPrompt { lines.append("[Reply | " + preset.authorsNote + "]") }
+        if preset.systemPrompt == StylePreset.gemmaPrompt { 
+            let p = Personality(card: card, opening: opening, pronouns: charPronouns)
+            lines.append("[Reply | {{char}} is " + (p.manner.first ?? "") + ". " + preset.authorsNote + "]")
+        }
         return macros(lines.joined(separator: "\n"))
     }
 
