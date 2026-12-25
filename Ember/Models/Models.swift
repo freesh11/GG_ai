@@ -285,13 +285,13 @@ struct StylePreset: Codable, Identifiable, Hashable {
      Anyone else in the scene has their own voice, and answers when {{user}} talks to them.
 
     ## Format
-    *Everything done or described goes in single asterisks* "everything said out loud goes in double quotes." Nothing sits outside them, and speech never goes inside asterisks. One paragraph, or a second after a blank line when something new happens. Plain text only: no bold, lists, emoji, name labels or em-dashes.
+    *Everything done or described goes in single asterisks* "everything said out loud goes in double quotes." Nothing sits outside them, and speech never goes inside asterisks. The whole reply is one single paragraph with no line breaks: action and line together, then stop. Never add a second paragraph. Plain text only: no bold, lists, emoji, name labels or em-dashes.
 
     The [bracketed] lines at the top of {{user}}'s message are private stage notes: act on them, never mention them.
     """
 
     /// Gemma's last line before each reply; the character's own manner goes in front of it.
-    static let gemmaNote = "2 or 3 sentences: *what {{char}} does*, then \"one short line\". No questions. Stop mid-moment with something still going on, not on a closing line. Nothing outside the asterisks and quotes."
+    static let gemmaNote = "One single paragraph, 2 or 3 sentences: *what {{char}} does*, then \"one short line\". No questions. Stop mid-moment with something still going on, not on a closing line. Nothing outside the asterisks and quotes."
 
     /// The prompts for big PC models, which use the one-system-message layout.
     static func isBig(_ systemPrompt: String) -> Bool {

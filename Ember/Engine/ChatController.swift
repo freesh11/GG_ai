@@ -345,6 +345,13 @@ final class ChatController: ObservableObject {
                 } else {
                     reply = builder.clean(result.text, trim: trim)
                 }
+                if preset.systemPrompt == StylePreset.gemmaPrompt {
+                    // One block of text. If the first is only an action, the line that goes with it comes along.
+                    let blocks = reply.components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    if let first = blocks.first {
+                        reply = first.contains("\"") || blocks.count == 1 ? first : first + " " + blocks[1]
+                    }
+                }
                 if preset.systemPrompt == StylePreset.gemmaPrompt && !interrupted { reply = TextUtil.dropSpokenQuestion(reply) }
                 if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
                 // Qwen 35B Chai replies are 2 paragraphs at most, even if the model writes more.
