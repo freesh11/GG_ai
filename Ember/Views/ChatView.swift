@@ -50,7 +50,7 @@ struct ChatView: View {
                     let last = chat.messages.last?.id
                     ForEach(chat.messages) { msg in
                         if controller.isGenerating && controller.streamingTargetID == msg.id {
-                            StreamingRow(controller: controller) { if following { scrollDown(proxy, animated: false) } }
+                            StreamingRow(controller: controller, card: card) { if following { scrollDown(proxy, animated: false) } }
                         } else {
                             MessageRow(message: msg, card: card, persona: persona,
                                        isLast: msg.id == last,
@@ -74,7 +74,7 @@ struct ChatView: View {
                     if controller.isGenerating,
                        let target = controller.streamingTargetID,
                        !chat.messages.contains(where: { $0.id == target }) {
-                        StreamingRow(controller: controller) { if following { scrollDown(proxy, animated: false) } }
+                        StreamingRow(controller: controller, card: card) { if following { scrollDown(proxy, animated: false) } }
                             .transition(AnyTransition.identity)
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -337,17 +337,21 @@ private struct Composer: View {
 /// The reply being written. Only this redraws for each new word.
 private struct StreamingRow: View {
     let controller: ChatController
+    let card: CharacterCard
     /// The text got longer.
     var onGrow: () -> Void
     @Environment(\.appFont) private var font
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let text = controller.streamingText, !text.isEmpty {
-                Text(RPText.attributed(text, actionColor: Theme.action, font: font)).replyText()
-            } else {
-                TypingDots()
+        TheirRow(card: card) {
+            Group {
+                if let text = controller.streamingText, !text.isEmpty {
+                    Text(RPText.attributed(text, actionColor: Theme.action, font: font)).lineSpacing(4)
+                } else {
+                    TypingDots()
+                }
             }
+            .theirBubble()
             if let status = controller.status {
                 Text(status).font(.caption).foregroundStyle(.secondary)
             }
@@ -357,10 +361,27 @@ private struct StreamingRow: View {
     }
 }
 
+private let theirShape = UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: Theme.bubbleRadius,
+                                                bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: Theme.bubbleRadius,
+                                                style: .continuous)
+
+/// Their side of the chat: the picture by the top of the bubble.
+private struct TheirRow<Content: View>: View {
+    let card: CharacterCard
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            AvatarView(characterID: card.id, name: card.name, size: 32).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) { content }
+            Spacer(minLength: 24)
+        }
+    }
+}
+
 private extension View {
-    /// Their side of the chat: open text, no bubble.
-    func replyText() -> some View {
-        lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
+    func theirBubble() -> some View {
+        padding(.horizontal, 15).padding(.vertical, 12).background(Theme.surface, in: theirShape)
     }
 
     /// Opens a chat on its newest message, and stays there as it grows unless you've scrolled up.
@@ -435,14 +456,12 @@ struct MessageRow: View, Equatable {
                     .contextMenu { menu }
             }
         } else {
-            VStack(alignment: .leading, spacing: 4) {
+            TheirRow(card: card) {
                 Text(RPText.attributed(displayText, actionColor: Theme.action, font: font))
-                    .replyText()
-                    .padding(8)
-                    .background(Theme.ground) // gives the lifted long-press preview something to sit on
-                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.bubbleRadius, style: .continuous))
+                    .lineSpacing(4)
+                    .theirBubble()
+                    .contentShape(.contextMenuPreview, theirShape)
                     .contextMenu { menu }
-                    .padding(-8)
                 if isLast && !busy {
                     HStack(spacing: 0) {
                         swipeButton("chevron.left", "Previous version") { onSwipe(-1) }
@@ -454,7 +473,7 @@ struct MessageRow: View, Equatable {
                         swipeButton("chevron.right", "Next version") { onSwipe(1) }
                         swipeButton("arrow.clockwise", "Reroll", action: onReroll)
                     }
-                    .padding(.leading, -14) // lines the arrow up with the text
+                    .padding(.leading, -14) // lines the arrow up with the bubble
                 }
             }
             .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
