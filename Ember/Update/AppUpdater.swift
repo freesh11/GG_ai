@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UIKit
 import Network
 import Security
@@ -7,22 +8,22 @@ import Zsign
 
 /// Updates the app from a new Calculator.ipa: signs it on the phone with your certificate,
 /// serves it locally and asks iOS to install it over this app (chats and models are kept).
-@MainActor
-final class AppUpdater: ObservableObject {
+@MainActor @Observable
+final class AppUpdater {
     static let shared = AppUpdater()
     static let latestIPA = URL(string: "https://github.com/freesh11/GG_ai/releases/download/latest/Calculator.ipa")!
 
-    @Published var status: String? = nil
-    @Published var error: String? = nil
-    @Published var busy = false
-    @Published private(set) var hasP12 = false
-    @Published private(set) var hasProfile = false
+    var status: String? = nil
+    var error: String? = nil
+    var busy = false
+    private(set) var hasP12 = false
+    private(set) var hasProfile = false
 
     private let dir: URL
     var p12URL: URL { dir.appendingPathComponent("certificate.p12") }
     var profileURL: URL { dir.appendingPathComponent("profile.mobileprovision") }
-    private var server: LocalFileServer?
-    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var server: LocalFileServer?
+    @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     enum UpdateError: LocalizedError {
         case noCertificate, notAnApp, wrongApp, signFailed, download(Int)
@@ -45,8 +46,8 @@ final class AppUpdater: ObservableObject {
     }
 
     /// Newest build published on GitHub, once checked.
-    @Published private(set) var latestBuild: Int? = nil
-    private var lastCheck: Date?
+    private(set) var latestBuild: Int? = nil
+    @ObservationIgnored private var lastCheck: Date?
 
     var installedBuild: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
     var updateAvailable: Bool { (latestBuild ?? 0) > installedBuild }
@@ -54,6 +55,8 @@ final class AppUpdater: ObservableObject {
     /// Reads the build number from the "latest" release notes ("Build 25, from …"). Quiet on failure.
     /// At most every 15 minutes, well inside GitHub's 60 requests an hour without sign-in.
     func checkForUpdate() async {
+        // The Keychain can't be read while the phone is locked, so an app woken in the background starts without it.
+        if password.isEmpty, let p = Keychain.read() { password = p }
         if let lastCheck, Date().timeIntervalSince(lastCheck) < 15 * 60 { return }
         lastCheck = Date()
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/freesh11/GG_ai/releases/tags/latest")!,
@@ -79,10 +82,7 @@ final class AppUpdater: ObservableObject {
 
     // MARK: Certificate
 
-    var password: String {
-        get { Keychain.read() ?? "" }
-        set { Keychain.save(newValue); objectWillChange.send() }
-    }
+    var password = Keychain.read() ?? "" { didSet { Keychain.save(password) } }
 
     var ready: Bool { hasP12 && hasProfile && !password.isEmpty }
 
@@ -92,7 +92,7 @@ final class AppUpdater: ObservableObject {
     func removeCertificate() {
         try? FileManager.default.removeItem(at: p12URL)
         try? FileManager.default.removeItem(at: profileURL)
-        Keychain.save("")
+        password = ""
         refreshCertificateState()
     }
 

@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 
 /// Settings section: add your certificate once, then update the app from GitHub or from an IPA file.
 struct UpdateSection: View {
-    @ObservedObject private var updater = AppUpdater.shared
+    @State private var updater = AppUpdater.shared
+    @State private var confirmRemove = false
     @State private var picking: PickTarget? = nil
 
     private enum PickTarget: String, Identifiable {
@@ -24,25 +25,24 @@ struct UpdateSection: View {
                 ValueRow(title: "Latest on GitHub", value: updater.updateAvailable ? "build \(latest), new" : "build \(latest), up to date")
             }
             CardDivider()
-            Button { picking = .p12 } label: { checkRow("Certificate (.p12)", done: updater.hasP12) }.cardRowPadding()
+            Button { picking = .p12 } label: { checkRow("Certificate (.p12)", done: updater.hasP12) }.buttonStyle(CardRowButton())
             CardDivider()
-            Button { picking = .profile } label: { checkRow("Provisioning profile", done: updater.hasProfile) }.cardRowPadding()
+            Button { picking = .profile } label: { checkRow("Provisioning profile", done: updater.hasProfile) }.buttonStyle(CardRowButton())
             CardDivider()
-            SecureField("Certificate password", text: Binding(get: { updater.password }, set: { updater.password = $0 }))
+            SecureField("Certificate password", text: $updater.password)
                 .textContentType(.password)
                 .cardRowPadding()
-            CardDivider()
             Button { updater.updateFromGitHub() } label: {
-                Label("Update to the latest build", systemImage: "arrow.down.circle")
+                Label("Update to the latest build", systemImage: "arrow.down.to.line")
             }
             .disabled(!updater.ready || updater.busy)
-            .cardRowPadding()
-            CardDivider()
+            .buttonStyle(PillButton(wide: true))
+            .padding(.vertical, 6)
             Button { picking = .ipa } label: {
                 Label("Update from IPA file…", systemImage: "doc.badge.arrow.up")
             }
             .disabled(!updater.ready || updater.busy)
-            .cardRowPadding()
+            .buttonStyle(CardRowButton())
 
             if updater.busy || updater.status != nil {
                 CardDivider()
@@ -58,7 +58,10 @@ struct UpdateSection: View {
             }
             if updater.hasP12 || updater.hasProfile {
                 CardDivider()
-                Button("Remove certificate", role: .destructive) { updater.removeCertificate() }.cardRowPadding()
+                Button("Remove certificate", role: .destructive) { confirmRemove = true }.buttonStyle(CardRowButton())
+                    .confirmationDialog("Remove your certificate?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                        Button("Remove", role: .destructive) { updater.removeCertificate() }
+                    } message: { Text("To update again you'll need to add the .p12, the profile and the password.") }
             }
         }
         .sheet(item: $picking) { target in
@@ -77,10 +80,10 @@ struct UpdateSection: View {
 
     private func checkRow(_ title: String, done: Bool) -> some View {
         HStack {
-            Text(title).foregroundStyle(.primary)
+            Text(title).fontWeight(.regular).foregroundStyle(Color.primary)
             Spacer()
-            Image(systemName: done ? "checkmark.circle.fill" : "plus.circle")
-                .foregroundStyle(done ? Theme.scarlet : .secondary)
+            Image(systemName: done ? "checkmark" : "plus").foregroundStyle(done ? Theme.good : Theme.scarlet)
+                .accessibilityLabel(done ? "Added" : "Add")
         }
     }
 }

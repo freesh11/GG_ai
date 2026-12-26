@@ -2,8 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ModelsView: View {
-    @EnvironmentObject var store: DataStore
-    @EnvironmentObject var models: ModelManager
+    @Environment(DataStore.self) private var store
+    @Environment(ModelManager.self) private var models
     @State private var showImporter = false
     @State private var customURL = ""
     @State private var importError: String? = nil
@@ -14,7 +14,7 @@ struct ModelsView: View {
 
     var body: some View {
         NavigationStack {
-            CardPage {
+            CardPage(title: "Models") {
                 CardGroup(title: "On this iPhone", footer: "Tap a model to use it. This phone has about \(Int(ramGB.rounded())) GB of memory: 8B models (~5 GB) are safe, 12B (~7 GB) is the most that fits.") {
                     if models.files.isEmpty {
                         Text("No models yet. Download one below, or import a .gguf from the Files app.")
@@ -25,23 +25,23 @@ struct ModelsView: View {
                     ForEach(models.files) { f in
                         HStack(spacing: 12) {
                             Button { select(f.name) } label: {
-                                HStack {
+                                HStack(spacing: 12) {
+                                    CheckMark(on: store.settings.selectedModelFile == f.name)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(f.name).font(.subheadline).foregroundStyle(.primary).lineLimit(2)
-                                        Text(f.size.gbString).font(.caption).foregroundStyle(.secondary)
+                                        Text(f.name).fontWeight(.semibold).lineLimit(2).multilineTextAlignment(.leading)
+                                        Text(f.size.gbString).font(.footnote).foregroundStyle(.secondary)
                                     }
-                                    Spacer()
-                                    if store.settings.selectedModelFile == f.name {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
-                                    }
+                                    Spacer(minLength: 0)
                                 }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(store.settings.selectedModelFile == f.name ? .isSelected : [])
                             Button { pendingDelete = f } label: {
-                                Image(systemName: "trash").foregroundStyle(.secondary).frame(width: 36, height: 36)
+                                Image(systemName: "trash").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .padding(.trailing, -12)
                             .accessibilityLabel("Delete \(f.name)")
                         }
                         .cardRowPadding()
@@ -51,24 +51,24 @@ struct ModelsView: View {
                         Label(models.importing ? "Copying…" : "Import .gguf from Files", systemImage: "folder")
                     }
                     .disabled(models.importing)
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                 }
 
                 if let name = models.downloadName {
                     CardGroup(title: "Downloading") {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(name).font(.subheadline).lineLimit(1)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Metric(value: "\(Int((models.downloadProgress ?? 0) * 100))", unit: "%", size: 44)
                             ProgressView(value: models.downloadProgress ?? 0)
-                            Text("\(Int((models.downloadProgress ?? 0) * 100))% · you can leave the app, it keeps downloading")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(name).font(.subheadline).lineLimit(1)
+                            Text("You can leave the app, it keeps downloading.").font(.footnote).foregroundStyle(.secondary)
                         }
                         .cardRowPadding()
                         CardDivider()
-                        Button("Cancel download", role: .destructive) { models.cancelDownload() }.cardRowPadding()
+                        Button("Cancel download", role: .destructive) { models.cancelDownload() }.buttonStyle(CardRowButton())
                     }
                 }
                 if let err = models.downloadError {
-                    CardGroup { Text(err).foregroundStyle(.red).font(.footnote).cardRowPadding() }
+                    CardGroup { Text(err).foregroundStyle(Theme.scarlet).font(.footnote).cardRowPadding() }
                 }
 
                 CardGroup(title: "Uncensored roleplay models", footer: "Installing a model switches to it and sets up Chai-style replies: short, casual and in character.") {
@@ -76,21 +76,21 @@ struct ModelsView: View {
                     ForEach(Array(phoneModels.enumerated()), id: \.element.id) { index, s in
                         if index > 0 { CardDivider() }
                         let have = models.files.contains { $0.name == s.file }
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.title).font(.subheadline.bold())
-                                Text("\(s.note) · \(String(format: "%.1f", s.sizeGB)) GB")
-                                    .font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 14) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(s.title).fontWeight(.semibold)
+                                Text("\(s.note) · \(String(format: "%.1f", s.sizeGB))\u{00A0}GB")
+                                    .font(.footnote).foregroundStyle(.secondary)
                             }
-                            Spacer()
+                            Spacer(minLength: 0)
                             if have {
-                                Image(systemName: "checkmark").foregroundStyle(.secondary)
+                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.secondary).accessibilityLabel("Installed")
                             } else {
                                 Button("Install") { models.download(urlString: s.url) }
-                                    .buttonStyle(.borderedProminent)
-                                    .buttonBorderShape(.capsule)
-                                    .controlSize(.small)
+                                    .buttonStyle(PillButton(main: false))
+                                    .fixedSize()
                                     .disabled(models.downloadName != nil)
+                                    .accessibilityLabel("Install \(s.title)")
                             }
                         }
                         .cardRowPadding()
@@ -102,24 +102,25 @@ struct ModelsView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                        .cardRowPadding()
-                    CardDivider()
-                    Button("Download") {
+                        .accessibilityLabel("Model link")
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 50)
+                        .background(Theme.surface, in: Capsule())
+                    Button {
                         models.download(urlString: customURL)
-                        customURL = ""
-                    }
+                        if models.downloadError == nil { customURL = "" } // a mistyped link stays, ready to fix
+                    } label: { Label("Download", systemImage: "arrow.down.to.line") }
                     .disabled(customURL.isEmpty || models.downloadName != nil)
-                    .cardRowPadding()
+                    .buttonStyle(PillButton(wide: true))
+                    .padding(.vertical, 12)
                 }
 
-                CardGroup {
-                    Button("Unload model from memory") {
-                        Task { await ChatController.unloadModel() }
-                    }
-                    .cardRowPadding()
+                Button("Unload model from memory") {
+                    Task { await ChatController.unloadModel() }
                 }
+                .buttonStyle(PillButton(main: false, wide: true))
             }
-            .glassNavBar()
+            .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Models")
             .refreshable { models.refresh() }
             .sheet(isPresented: $showImporter, onDismiss: importPicked) {

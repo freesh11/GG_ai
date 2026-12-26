@@ -3,37 +3,53 @@ import UIKit
 import PhotosUI
 
 struct CharacterEditorView: View {
-    @EnvironmentObject var store: DataStore
+    @Environment(DataStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appFont) private var font
     @State var card: CharacterCard
     @State private var photoItem: PhotosPickerItem? = nil
     @State private var newAvatar: Data? = nil
+    @State private var newAvatarImage: UIImage? = nil
     @State private var greetingsText = ""
+    /// As opened, to tell whether anything changed.
+    @State private var original: CharacterCard? = nil
+    @State private var closed = false
+
+    /// Leaving the app locks it and closes this sheet, so unsaved edits wait here until you open it again.
+    private struct Unsaved { let card: CharacterCard, greetings: String, avatar: Data?, image: UIImage?, isNew: Bool }
+    private static var unsaved: Unsaved?
+
+    private var isNew: Bool { store.character(card.id) == nil }
+    private var changed: Bool {
+        guard let original else { return false }
+        return card != original || newAvatar != nil || greetingsText != CharacterEditorView.joined(original)
+    }
+    private static func joined(_ c: CharacterCard) -> String { c.alternateGreetings.joined(separator: "\n---\n") }
 
     var body: some View {
         NavigationStack {
             CardPage(barRoom: false) {
-                VStack(spacing: 14) {
+                HStack(spacing: 18) {
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         ZStack(alignment: .bottomTrailing) {
-                            if let newAvatar, let img = UIImage(data: newAvatar) {
-                                Image(uiImage: img).resizable().scaledToFill()
-                                    .frame(width: 96, height: 96).clipShape(Circle())
+                            if let newAvatarImage {
+                                Image(uiImage: newAvatarImage).resizable().scaledToFill()
+                                    .frame(width: 92, height: 92).clipShape(Circle())
                             } else {
-                                AvatarView(characterID: card.id, name: card.name, size: 96)
+                                AvatarView(characterID: card.id, name: card.name, size: 92)
                             }
-                            Image(systemName: "camera.circle.fill").font(.title2)
-                                .foregroundStyle(.white, Theme.scarlet)
+                            Image(systemName: "camera.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.ground)
+                                .frame(width: 34, height: 34)
+                                .background(Theme.scarlet, in: Circle())
+                                .overlay(Circle().stroke(Theme.ground, lineWidth: 4))
+                                .offset(x: 4, y: 4)
                         }
                     }
                     .accessibilityLabel("Change picture")
                     TextField("Name", text: $card.name)
-                        .font(.title3.bold())
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 18)
+                        .font(font.display(.title))
                         .frame(minHeight: 50)
-                        .background(Theme.card, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.cardBorder, lineWidth: 0.5))
+                        .overlay(alignment: .bottom) { CardDivider() }
                 }
                 .frame(maxWidth: .infinity)
 
@@ -70,29 +86,34 @@ struct CharacterEditorView: View {
                                    text: $card.postHistoryInstructions)
                 }
 
-                CardGroup(title: card.lorebook.isEmpty ? "Lorebook" : "Lorebook (\(card.lorebook.count) entries)") {
+                CardGroup(title: card.lorebook.isEmpty ? "Lorebook" : "Lorebook (\(card.lorebook.count))") {
                     ForEach($card.lorebook) { $entry in
                         DisclosureGroup {
                             VStack(alignment: .leading, spacing: 10) {
                                 TextField("Keys, comma separated", text: Binding(
-                                    get: { entry.keys.joined(separator: ", ") },
-                                    set: { entry.keys = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }))
+                                    // Kept exactly as typed (tidied on Save): tidying each letter ate the comma, so a second key couldn't be typed.
+                                    get: { entry.keys.joined(separator: ",") },
+                                    set: { entry.keys = $0.components(separatedBy: ",") }))
                                 TextField("Content", text: $entry.content, axis: .vertical).lineLimit(2...10)
                                 Toggle("Always on", isOn: $entry.constant)
                                 Toggle("Enabled", isOn: $entry.enabled)
                                 Button("Delete entry", role: .destructive) {
                                     card.lorebook.removeAll { $0.id == entry.id }
                                 }
+                                .buttonStyle(CardRowButton())
                             }
                             .padding(.top, 8)
                         } label: {
-                            Text(entry.keys.first ?? "Entry").lineLimit(1).foregroundStyle(.primary)
+                            Text(entry.keys.first { !$0.isEmpty } ?? "Entry").lineLimit(1).foregroundStyle(Color.primary)
+                                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                         }
                         .cardRowPadding()
                         CardDivider()
                     }
-                    Button("Add lorebook entry") { card.lorebook.append(LoreEntry(keys: ["keyword"], content: "")) }
-                        .cardRowPadding()
+                    Button { card.lorebook.append(LoreEntry(keys: ["keyword"], content: "")) } label: {
+                        Label("Add lorebook entry", systemImage: "plus")
+                    }
+                    .buttonStyle(CardRowButton())
                 }
 
                 if !card.creatorNotes.isEmpty {
@@ -101,22 +122,35 @@ struct CharacterEditorView: View {
                     }
                 }
             }
-            .navigationTitle(store.character(card.id) == nil ? "New Character" : "Edit Character")
+            .navigationTitle(isNew ? "New Character" : "Edit Character")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { closed = true; dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }.disabled(card.name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .onAppear {
-                greetingsText = card.alternateGreetings.joined(separator: "\n---\n")
+                guard original == nil else { CharacterEditorView.unsaved = nil; return }
+                original = card
+                greetingsText = CharacterEditorView.joined(card)
+                if let u = CharacterEditorView.unsaved, u.card.id == card.id || (u.isNew && isNew) {
+                    card = u.card; greetingsText = u.greetings; newAvatar = u.avatar; newAvatarImage = u.image
+                }
+                CharacterEditorView.unsaved = nil
             }
+            .onDisappear {
+                if !closed && changed {
+                    CharacterEditorView.unsaved = Unsaved(card: card, greetings: greetingsText, avatar: newAvatar, image: newAvatarImage, isNew: isNew)
+                }
+            }
+            .interactiveDismissDisabled(changed) // a stray swipe down can't throw your edits away
             .onChange(of: photoItem) { _, item in
                 Task {
                     if let data = try? await item?.loadTransferable(type: Data.self),
                        let img = UIImage(data: data) {
                         newAvatar = squarePNG(img)
+                        newAvatarImage = newAvatar.flatMap(UIImage.init(data:))
                     }
                 }
             }
@@ -128,8 +162,12 @@ struct CharacterEditorView: View {
             .components(separatedBy: "\n---\n")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+        for i in card.lorebook.indices {
+            card.lorebook[i].keys = card.lorebook[i].keys.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
         store.upsert(card)
         if let newAvatar { store.setAvatar(newAvatar, for: card.id) }
+        closed = true
         dismiss()
     }
 

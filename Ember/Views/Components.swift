@@ -2,26 +2,36 @@ import SwiftUI
 import UIKit
 
 struct AvatarView: View {
-    @EnvironmentObject var store: DataStore
+    @Environment(DataStore.self) private var store
     let characterID: UUID
     let name: String
     var size: CGFloat = 44
+    @State private var loaded: UIImage?
+
+    /// Soft tones for characters without a picture; each name keeps its own.
+    private static let tones: [Color] = [
+        Color(red: 0.91, green: 0.63, blue: 0.68), Color(red: 0.66, green: 0.71, blue: 0.77),
+        Color(red: 0.85, green: 0.75, blue: 0.56), Color(red: 0.66, green: 0.78, blue: 0.71),
+        Color(red: 0.74, green: 0.69, blue: 0.84),
+    ]
 
     var body: some View {
         Group {
-            if let img = store.avatarImage(characterID) {
+            if let img = store.cachedAvatar(characterID) ?? loaded {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
                 ZStack {
-                    LinearGradient(colors: [Theme.scarlet, Theme.violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    AvatarView.tones[name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % AvatarView.tones.count]
                     Text(String(name.prefix(1)).uppercased())
-                        .font(.system(size: size * 0.45, weight: .bold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: size * 0.4, weight: .heavy).width(.expanded))
+                        .foregroundStyle(Theme.ground)
                 }
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
+        .accessibilityHidden(true)
+        .task(id: store.avatarVersion) { loaded = await store.loadAvatar(characterID) }
     }
 }
 
@@ -71,9 +81,10 @@ struct MultilineField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             TextField(prompt, text: $text, axis: .vertical)
                 .lineLimit(minLines...14)
+                .accessibilityLabel(title)
         }
         .cardRowPadding()
     }
@@ -116,31 +127,65 @@ extension GenerationSettings {
     }
 }
 
-// MARK: - Card pages (design A): Settings, Models and their sub-pages
+// MARK: - Pages: tab pages, their sub-pages and sheets
 
-/// Scrolling page of round cards over the stars, with room for the floating tab bar.
+/// Scrolling page with room for the floating tab bar. Sections are built as they scroll in, so pages open fast.
 struct CardPage<Content: View>: View {
+    /// Big title, for tab pages (they have no navigation bar).
+    var title: String? = nil
     /// Off in sheets, which cover the tab bar.
     var barRoom = true
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22, content: content)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+            LazyVStack(alignment: .leading, spacing: 34) {
+                if let title { PageTitle(title: title) }
+                content()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if barRoom { Color.clear.frame(height: PillTabBar.room).allowsHitTesting(false) }
         }
-        .spaceBackground()
+        .pageBackground()
+        .statusBarCover()
     }
 }
 
-/// A titled round card; put rows inside and `CardDivider()` between them.
+struct PageTitle: View {
+    @Environment(\.appFont) private var font
+    let title: String
+    var body: some View {
+        Text(title).font(font.display(.largeTitle)).lineLimit(1).minimumScaleFactor(0.6)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The one big number on a page.
+struct Metric: View {
+    @Environment(\.appFont) private var font
+    let value: String
+    let unit: String
+    var size: CGFloat = 64
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(value).font(font.number(size)).monospacedDigit().contentTransition(.numericText())
+            Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A titled section; put rows inside and `CardDivider()` between them.
 struct CardGroup<Content: View>: View {
+    @Environment(\.appFont) private var font
     var title: String? = nil
     var footer: String? = nil
     @ViewBuilder var content: () -> Content
@@ -148,32 +193,125 @@ struct CardGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title.uppercased()).font(.caption.weight(.bold)).tracking(0.8)
-                    .foregroundStyle(.secondary).padding(.horizontal, 8)
+                Text(title).font(font.display(.title3)).accessibilityAddTraits(.isHeader)
             }
             VStack(alignment: .leading, spacing: 0, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
             if let footer {
                 Text(footer).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
             }
         }
     }
 }
 
 struct CardDivider: View {
-    var body: some View { Rectangle().fill(Theme.cardBorder).frame(height: 0.5).padding(.leading, 18) }
+    var body: some View { Rectangle().fill(Theme.line).frame(height: 1) }
 }
 
 extension View {
     /// Padding for one row inside a CardGroup.
     func cardRowPadding() -> some View {
-        padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+        padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+    }
+}
+
+/// Button filling a whole row, so tapping anywhere on it works, not just the words.
+struct CardRowButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.semibold)
+            .foregroundStyle(Theme.scarlet)
+            .cardRowPadding()
+            .contentShape(Rectangle())
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// Round-ended button: scarlet for the page's main action, grey for the rest.
+struct PillButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    var main = true
+    var wide = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 18)
+            .frame(maxWidth: wide ? .infinity : nil, minHeight: 46)
+            .foregroundStyle(main ? Theme.ground : Color.primary)
+            .background(main ? Theme.scarlet : Theme.raised, in: Capsule())
+            .contentShape(Capsule())
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// 44 pt round icon.
+struct RoundIcon: View {
+    let icon: String
+    var main = false
+    var size: CGFloat = 44
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(main ? Theme.ground : Color.primary)
+            .frame(width: size, height: size)
+            .background(main ? Theme.scarlet : Theme.raised, in: Circle())
+            .contentShape(Circle())
+    }
+}
+
+/// Filled circle when chosen, empty ring when not.
+struct CheckMark: View {
+    let on: Bool
+    var body: some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+            .font(.title3)
+            .foregroundStyle(on ? Theme.ground : Color.secondary, Theme.scarlet)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Text box that hands its text over when you pause, leave it or close the page.
+/// Saving every letter straight into the settings redrew the whole app while typing.
+struct DraftField: View {
+    let prompt: String
+    @Binding var text: String
+    var lines: ClosedRange<Int> = 1...1
+    @State private var draft: String
+    @State private var saved: String
+    @FocusState private var focused: Bool
+
+    init(_ prompt: String, text: Binding<String>, lines: ClosedRange<Int> = 1...1) {
+        self.prompt = prompt
+        _text = text
+        self.lines = lines
+        _draft = State(initialValue: text.wrappedValue)
+        _saved = State(initialValue: text.wrappedValue)
+    }
+
+    var body: some View {
+        TextField(prompt, text: $draft, axis: lines.upperBound > 1 ? .vertical : .horizontal)
+            .lineLimit(lines)
+            .focused($focused)
+            .task(id: draft) {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if !Task.isCancelled { save() }
+            }
+            .onChange(of: focused) { _, on in if !on { save() } }
+            .onDisappear(perform: save)
+            .onChange(of: text) { _, new in
+                if new != saved { draft = new; saved = new } // changed from outside (pasted, reset, found)
+            }
+    }
+
+    private func save() {
+        guard draft != saved else { return }
+        saved = draft
+        text = draft
     }
 }
 
@@ -191,7 +329,7 @@ struct NavRow<Destination: View>: View {
                 if let icon { Image(systemName: icon).foregroundStyle(Theme.scarlet).frame(width: 22) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(.primary)
-                    if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                    if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
                 }
                 Spacer()
                 if let value { Text(value).foregroundStyle(.secondary).lineLimit(1) }
@@ -214,16 +352,16 @@ struct PickerRow<T: Hashable, Options: View>: View {
         HStack {
             Text(title)
             Spacer()
-            Picker(title, selection: $selection, content: options).labelsHidden().pickerStyle(.menu)
+            Picker(title, selection: $selection, content: options).labelsHidden().pickerStyle(.menu).tint(Color.primary)
+                .padding(.trailing, -12) // the menu's own padding, so its arrow lines up with the page edge
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
-        .frame(maxWidth: .infinity, minHeight: 50)
+        .frame(maxWidth: .infinity, minHeight: 52)
     }
 }
 
 /// Labelled slider with its value shown.
 struct SliderRow: View {
+    @Environment(\.appFont) private var font
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -234,9 +372,32 @@ struct SliderRow: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text(String(format: "%.2f", value)).monospacedDigit().foregroundStyle(.secondary)
+                Text(String(format: "%.2f", value)).font(font.display(.body)).monospacedDigit()
             }
-            Slider(value: $value, in: range, step: step)
+            Slider(value: $value, in: range, step: step) { Text(title) }
+        }
+        .cardRowPadding()
+    }
+}
+
+/// Title, value and − / + buttons.
+struct StepperRow: View {
+    @Environment(\.appFont) private var font
+    let title: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let step: Int
+    /// Shown instead of 0.
+    var zero = "0"
+
+    var body: some View {
+        Stepper(value: $value, in: range, step: step) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(value == 0 ? zero : "\(value)").font(font.display(.body)).monospacedDigit()
+            }
+            .padding(.trailing, 6)
         }
         .cardRowPadding()
     }

@@ -2,18 +2,19 @@ import SwiftUI
 import UIKit
 
 struct ChatView: View {
-    @EnvironmentObject var store: DataStore
-    @EnvironmentObject var models: ModelManager
-    @ObservedObject private var controller: ChatController
+    @Environment(DataStore.self) private var store
+    @Environment(\.appFont) private var font
+    private let controller: ChatController
     let characterID: UUID
 
-    @State private var input = ""
     @State private var editingMessage: ChatMessage? = nil
     @State private var showNote = false
     @State private var showEditor = false
     @State private var confirmReset = false
     @State private var shareItem: ShareItem? = nil
-    @FocusState private var inputFocused: Bool
+    @State private var pendingRewind: ChatMessage? = nil
+    /// Off while you scroll up to read, so a reply being written doesn't drag you back down.
+    @State private var following = true
 
     init(characterID: UUID, store: DataStore, models: ModelManager) {
         self.characterID = characterID
@@ -43,86 +44,110 @@ struct ChatView: View {
     }
 
     private func content(card: CharacterCard, chat: Chat) -> some View {
-        Group {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, msg in
-                            if controller.isGenerating && controller.streamingTargetID == msg.id {
-                                streamingRow(card: card)
-                            } else {
-                                MessageRow(message: msg, card: card, persona: persona,
-                                           isLast: index == chat.messages.count - 1,
-                                           busy: controller.isGenerating,
-                                           onSwipe: { swipe(msg, by: $0) },
-                                           onReroll: { controller.reroll() },
-                                           onContinue: { controller.continueLast() },
-                                           onEdit: { editingMessage = msg },
-                                           onDelete: { delete(msg) },
-                                           onRewind: { rewind(to: msg, regenerate: false) },
-                                           onRegenerateFromHere: { rewind(to: msg, regenerate: true) },
-                                           font: store.settings.appFont)
-                                // Your messages slide up; replies fade in where the typing bubble was.
-                                .transition(msg.role == .user
-                                            ? AnyTransition.asymmetric(insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity),
-                                                                       removal: AnyTransition.opacity)
-                                            : AnyTransition.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
-                            }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    let last = chat.messages.last?.id
+                    ForEach(chat.messages) { msg in
+                        if controller.isGenerating && controller.streamingTargetID == msg.id {
+                            StreamingRow(controller: controller) { if following { scrollDown(proxy, animated: false) } }
+                        } else {
+                            MessageRow(message: msg, card: card, persona: persona,
+                                       isLast: msg.id == last,
+                                       busy: controller.isGenerating,
+                                       onSwipe: { swipe(msg, by: $0) },
+                                       onReroll: { controller.reroll() },
+                                       onContinue: { controller.continueLast() },
+                                       onEdit: { editingMessage = msg },
+                                       onDelete: { delete(msg) },
+                                       onRewind: { pendingRewind = msg },
+                                       onRegenerateFromHere: { rewind(to: msg, regenerate: true) },
+                                       font: font)
+                            .equatable()
+                            // Your messages slide up; a finished reply just stays where it was being written.
+                            .transition(msg.role == .user
+                                        ? AnyTransition.asymmetric(insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity),
+                                                                   removal: AnyTransition.opacity)
+                                        : AnyTransition.identity)
                         }
-                        if controller.isGenerating,
-                           let target = controller.streamingTargetID,
-                           !chat.messages.contains(where: { $0.id == target }) {
-                            streamingRow(card: card)
-                        }
-                        Color.clear.frame(height: 1).id("bottom")
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 14)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .dynamicTypeSize(store.settings.generation.chatDynamicType)
-                .animation(.spring(response: 0.5, dampingFraction: 0.8), value: chat.messages.count)
-                .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: chat.messages.count)
-                .onChange(of: chat.messages.count) { _, _ in scrollDown(proxy) }
-                .onChange(of: controller.streamingText) { _, _ in scrollDown(proxy, animated: false) }
-                .onChange(of: inputFocused) { _, focused in
-                    if focused { scrollDown(proxy); controller.prewarm() }
-                }
-                .onAppear { scrollDown(proxy, animated: false) }
-                // The composer floats: messages scroll behind it, and the last one still ends above it.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        if let err = controller.errorMessage {
-                            HStack(alignment: .top) {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.scarlet)
-                                Text(err).font(.footnote)
-                                Spacer()
-                                Button { controller.errorMessage = nil } label: { Image(systemName: "xmark") }
-                            }
-                            .padding(12)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .padding(.horizontal, 12)
-                        }
-                        inputBar
+                    if controller.isGenerating,
+                       let target = controller.streamingTargetID,
+                       !chat.messages.contains(where: { $0.id == target }) {
+                        StreamingRow(controller: controller) { if following { scrollDown(proxy, animated: false) } }
+                            .transition(AnyTransition.identity)
                     }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+            }
+            .openAtBottom()
+            .modifier(ReadingBack(following: $following))
+            .scrollDismissesKeyboard(.interactively)
+            .dynamicTypeSize(store.settings.generation.chatDynamicType)
+            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: chat.messages.count)
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: chat.messages.count)
+            .onChange(of: chat.messages.count) { _, _ in if following { scrollDown(proxy) } }
+            // Once the keyboard is fully up: a scroll before that lands before the chat has shrunk.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                if following { scrollDown(proxy) }
+            }
+            // The composer floats: messages scroll behind it, and the last one still ends above it.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    if let err = controller.errorMessage {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.scarlet).padding(.top, 13)
+                            Text(err).font(.footnote).padding(.vertical, 12)
+                            Spacer(minLength: 0)
+                            Button { controller.errorMessage = nil } label: {
+                                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Dismiss")
+                        }
+                        .padding(.leading, 16)
+                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .padding(.horizontal, 12)
+                    }
+                    Composer(controller: controller, onFocus: { controller.prewarm() }, onSend: {
+                        following = true
+                        scrollDown(proxy)
+                    })
                 }
             }
         }
-        .background { SpaceBackground() }
+        .pageBackground()
         .toolbar(.hidden, for: .tabBar)
-        .glassNavBar()
+        .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarRole(.editor) // back arrow without a title, so the name sits right next to it
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    AvatarView(characterID: card.id, name: card.name, size: 30)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(card.name).font(store.settings.appFont.font(.subheadline, bold: true)).lineLimit(1)
-                        Text(subtitle(chat: chat, card: card)).font(store.settings.appFont.font(.caption2)).foregroundStyle(.secondary).lineLimit(1)
+            ToolbarItem(placement: .topBarLeading) {
+                HStack(spacing: 10) {
+                    AvatarView(characterID: card.id, name: card.name, size: 38)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(card.name).font(font.display(.headline)).lineLimit(1)
+                        Text(store.settings.preset(chat.presetID ?? card.presetID).name)
+                            .font(font.font(.caption)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
+                .accessibilityElement(children: .combine)
             }
+            .plainInBar()
+            ToolbarItem(placement: .topBarTrailing) {
+                if let speed = controller.lastSpeed {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(String(format: "%.1f", speed)).font(font.display(.headline)).monospacedDigit()
+                        Text("tok/s").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .plainInBar()
             ToolbarItem(placement: .topBarTrailing) { chatMenu(card: card, chat: chat) }
         }
         .sheet(item: $editingMessage) { msg in
@@ -144,87 +169,25 @@ struct ChatView: View {
             EngineReportSheet(report: controller.engineReport ?? "")
         }
         .sheet(isPresented: $showEditor) {
-            CharacterEditorView(card: card).environmentObject(store)
+            CharacterEditorView(card: card).environment(store)
         }
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.url]).presentationDetents([.medium, .large])
         }
         .confirmationDialog("Start a new chat with \(card.name)?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Clear this chat", role: .destructive) { store.resetChat(for: card) }
+            Button("Clear this chat", role: .destructive) {
+                controller.stop()
+                store.resetChat(for: card)
+                following = true
+            }
+        }
+        .confirmationDialog("Delete everything after this message?", isPresented: Binding(
+            get: { pendingRewind != nil }, set: { if !$0 { pendingRewind = nil } }), titleVisibility: .visible, presenting: pendingRewind) { msg in
+            Button("Delete messages", role: .destructive) { rewind(to: msg, regenerate: false) }
         }
     }
 
     // MARK: Pieces
-
-    private func streamingRow(card: CharacterCard) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            AvatarView(characterID: card.id, name: card.name, size: 32)
-            VStack(alignment: .leading, spacing: 4) {
-                if let text = controller.streamingText, !text.isEmpty {
-                    Text(RPText.attributed(text, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85), font: store.settings.appFont))
-                } else {
-                    TypingDots()
-                }
-                if let status = controller.status {
-                    Text(status).font(.caption2).foregroundStyle(.secondary)
-                }
-            }
-            .padding(12)
-            .glassBubble()
-            Spacer(minLength: 40)
-        }
-    }
-
-    private var inputBar: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if !controller.isGenerating {
-                Button {
-                    controller.suggestReply { suggestion in
-                        input = suggestion
-                        inputFocused = true
-                    }
-                } label: {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 18, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .foregroundStyle(Theme.violet)
-                        .background(Theme.card, in: Circle())
-                        .overlay(Circle().stroke(Theme.cardBorder, lineWidth: 0.5))
-                }
-                .accessibilityLabel("Suggest my reply")
-            }
-            TextField(controller.isSuggesting ? "Writing a suggestion…" : "Message", text: $input, axis: .vertical)
-                .lineLimit(1...6)
-                .font(store.settings.appFont.font(.body))
-                .focused($inputFocused)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
-            if controller.isGenerating {
-                Button { controller.stop() } label: {
-                    Image(systemName: "stop.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 44, height: 44).background(Theme.scarlet, in: Circle())
-                }
-                .accessibilityLabel("Stop")
-            } else {
-                Button {
-                    let text = input
-                    input = ""
-                    controller.send(text)
-                } label: {
-                    Image(systemName: input.isEmpty ? "ellipsis" : "arrow.up")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Theme.scarlet, in: Circle())
-                }
-                .accessibilityLabel(input.isEmpty ? "Let them keep talking" : "Send")
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-    }
 
     private func chatMenu(card: CharacterCard, chat: Chat) -> some View {
         Menu {
@@ -243,12 +206,7 @@ struct ChatView: View {
             Divider()
             Button(role: .destructive) { confirmReset = true } label: { Label("New chat", systemImage: "arrow.counterclockwise") }
         } label: { Image(systemName: "ellipsis") }
-    }
-
-    private func subtitle(chat: Chat, card: CharacterCard) -> String {
-        let preset = store.settings.preset(chat.presetID ?? card.presetID)
-        if let s = controller.lastSpeed { return "\(preset.name) · \(String(format: "%.1f", s)) tok/s" }
-        return preset.name
+            .accessibilityLabel("Chat options")
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy, animated: Bool = true) {
@@ -301,7 +259,133 @@ struct ChatView: View {
     }
 }
 
-struct MessageRow: View {
+/// The message box. It keeps its own text, so typing redraws only this and not the whole chat.
+private struct Composer: View {
+    let controller: ChatController
+    var onFocus: () -> Void
+    var onSend: () -> Void
+    @Environment(\.appFont) private var font
+    @State private var input: String
+    @FocusState private var inputFocused: Bool
+
+    init(controller: ChatController, onFocus: @escaping () -> Void, onSend: @escaping () -> Void) {
+        self.controller = controller
+        self.onFocus = onFocus
+        self.onSend = onSend
+        _input = State(initialValue: controller.draft)
+    }
+
+    private var empty: Bool { input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 0) {
+                Button {
+                    controller.suggestReply { suggestion in
+                        input = empty ? suggestion : input + " " + suggestion
+                        inputFocused = true
+                    }
+                } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Theme.scarlet)
+                        .frame(width: 48, height: 52)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(controller.isGenerating)
+                .opacity(controller.isGenerating ? 0.4 : 1)
+                .accessibilityLabel("Suggest my reply")
+                TextField(controller.isSuggesting ? "Writing a suggestion…" : "Message", text: $input, axis: .vertical)
+                    .lineLimit(1...6)
+                    .font(font.font(.body))
+                    .focused($inputFocused)
+                    .padding(.vertical, 15)
+                    .padding(.trailing, 18)
+            }
+            .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Theme.raised).shadow(color: .black.opacity(0.5), radius: 14, y: 8) }
+            if controller.isGenerating {
+                Button { controller.stop() } label: { RoundIcon(icon: "stop.fill", main: true, size: 52) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Stop")
+            } else {
+                Button {
+                    let text = input
+                    input = ""
+                    controller.send(text)
+                    onSend()
+                } label: { RoundIcon(icon: empty ? "ellipsis" : "arrow.up", main: true, size: 52) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(empty ? "Let them keep talking" : "Send")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .onChange(of: input) { _, text in controller.draft = text }
+        .onChange(of: inputFocused) { _, focused in if focused { onFocus() } }
+    }
+}
+
+/// The reply being written. Only this redraws for each new word.
+private struct StreamingRow: View {
+    let controller: ChatController
+    /// The text got longer.
+    var onGrow: () -> Void
+    @Environment(\.appFont) private var font
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let text = controller.streamingText, !text.isEmpty {
+                Text(RPText.attributed(text, actionColor: Theme.action, font: font)).replyText()
+            } else {
+                TypingDots()
+            }
+            if let status = controller.status {
+                Text(status).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .onChange(of: controller.streamingText) { _, _ in onGrow() }
+        .onAppear(perform: onGrow)
+    }
+}
+
+private extension View {
+    /// Their side of the chat: open text, no bubble.
+    func replyText() -> some View {
+        lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Opens a chat on its newest message, without scrolling there after it's drawn.
+    @ViewBuilder func openAtBottom() -> some View {
+        if #available(iOS 18.0, *) {
+            defaultScrollAnchor(.bottom, for: .initialOffset)
+        } else {
+            defaultScrollAnchor(.bottom)
+        }
+    }
+}
+
+/// Notices when you scroll up to read, and when you're back at the newest message.
+private struct ReadingBack: ViewModifier {
+    @Binding var following: Bool
+
+    func body(content: Content) -> some View {
+        // shortcut: iOS 17 can't tell, so there a new reply always scrolls down; drop this check when iOS 18 is the minimum.
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase, context in
+                if phase == .interacting { following = false }
+                if phase == .idle {
+                    let g = context.geometry
+                    if g.visibleRect.maxY >= g.contentSize.height - 60 { following = true }
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+struct MessageRow: View, Equatable {
     let message: ChatMessage
     let card: CharacterCard
     let persona: String
@@ -316,6 +400,12 @@ struct MessageRow: View {
     var onRegenerateFromHere: () -> Void = {}
     var font: AppFont = .system
 
+    /// What's shown. The actions always do the same thing for the same message, so they don't count as a change.
+    static func == (a: MessageRow, b: MessageRow) -> Bool {
+        a.message == b.message && a.card.name == b.card.name && a.persona == b.persona
+            && a.isLast == b.isLast && a.busy == b.busy && a.font == b.font
+    }
+
     private var displayText: String {
         message.text
             .replacingOccurrences(of: "{{user}}", with: persona, options: .caseInsensitive)
@@ -324,48 +414,53 @@ struct MessageRow: View {
 
     var body: some View {
         if message.role == .user {
+            let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleRadius,
+                                               bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: 4, style: .continuous)
             HStack {
-                Spacer(minLength: 50)
-                Text(RPText.attributed(displayText, actionColor: .white.opacity(0.8), font: font))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
+                Spacer(minLength: 60)
+                Text(RPText.attributed(displayText, actionColor: Theme.action, font: font))
+                    .padding(.horizontal, 15)
                     .padding(.vertical, 12)
-                    .background(Theme.scarlet, in: UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleRadius,
-                                                                          bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: 4,
-                                                                          style: .continuous))
+                    .background(Theme.raised, in: shape)
+                    .contentShape(.contextMenuPreview, shape)
                     .contextMenu { menu }
             }
         } else {
-            HStack(alignment: .top, spacing: 8) {
-                AvatarView(characterID: card.id, name: card.name, size: 32)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(RPText.attributed(displayText, actionColor: Color(red: 1, green: 0.72, blue: 0.8).opacity(0.85), font: font))
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .glassBubble()
-                        .contextMenu { menu }
-                    if isLast && !busy {
-                        HStack(spacing: 18) {
-                            Button { onSwipe(-1) } label: { Image(systemName: "chevron.left") }
-                                .disabled(message.selected == 0)
-                            Text("\(message.selected + 1)/\(message.swipes.count)")
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            Button { onSwipe(1) } label: { Image(systemName: "chevron.right") }
-                            Button(action: onReroll) { Image(systemName: "arrow.clockwise") }
-                                .accessibilityLabel("Reroll")
-                        }
-                        .font(.footnote.weight(.semibold))
-                        .padding(.leading, 8)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(RPText.attributed(displayText, actionColor: Theme.action, font: font))
+                    .replyText()
+                    .padding(8)
+                    .background(Theme.ground) // gives the lifted long-press preview something to sit on
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.bubbleRadius, style: .continuous))
+                    .contextMenu { menu }
+                    .padding(-8)
+                if isLast && !busy {
+                    HStack(spacing: 0) {
+                        swipeButton("chevron.left", "Previous version") { onSwipe(-1) }
+                            .disabled(message.selected == 0)
+                            .opacity(message.selected == 0 ? 0.4 : 1)
+                        Text("\(message.selected + 1)/\(message.swipes.count)")
+                            .font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(.secondary)
+                            .accessibilityLabel("Version \(message.selected + 1) of \(message.swipes.count)")
+                        swipeButton("chevron.right", "Next version") { onSwipe(1) }
+                        swipeButton("arrow.clockwise", "Reroll", action: onReroll)
                     }
+                    .padding(.leading, -14) // lines the arrow up with the text
                 }
-                .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
-                    guard isLast && !busy, abs(v.translation.width) > abs(v.translation.height) * 2 else { return }
-                    if v.translation.width < -60 { onSwipe(1) } else if v.translation.width > 60 { onSwipe(-1) }
-                })
-                Spacer(minLength: 30)
             }
+            .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
+                guard isLast && !busy, abs(v.translation.width) > abs(v.translation.height) * 2 else { return }
+                if v.translation.width < -60 { onSwipe(1) } else if v.translation.width > 60 { onSwipe(-1) }
+            })
         }
+    }
+
+    private func swipeButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.subheadline.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     @ViewBuilder private var menu: some View {
@@ -402,7 +497,9 @@ struct TypingDots: View {
             }
             .animation(.easeInOut(duration: 0.35), value: phase)
         }
-        .foregroundStyle(Theme.accentGradient)
+        .foregroundStyle(Theme.scarlet)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Writing")
         .padding(.vertical, 4)
     }
 }
@@ -415,7 +512,11 @@ struct EditMessageSheet: View {
     var body: some View {
         NavigationStack {
             TextEditor(text: $text)
-                .padding()
+                .scrollContentBackground(.hidden)
+                .padding(12)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(16)
+                .pageBackground()
                 .navigationTitle("Edit message")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -464,12 +565,13 @@ private struct EngineReportSheet: View {
                     .padding()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .spaceBackground()
+            .pageBackground()
             .navigationTitle("Engine check")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { UIPasteboard.general.string = report } label: { Image(systemName: "doc.on.doc") }
+                        .accessibilityLabel("Copy")
                 }
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
             }

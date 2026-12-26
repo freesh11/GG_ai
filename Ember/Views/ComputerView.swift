@@ -2,33 +2,34 @@ import SwiftUI
 
 /// Settings › Computer: run chats on the user's Windows PC through the System Helper app.
 struct ComputerView: View {
-    @EnvironmentObject var store: DataStore
+    @Environment(DataStore.self) private var store
+    @Environment(\.appFont) private var font
     @State private var state = Status.idle
     @State private var searching = false
     @State private var searchResult: String?
     @State private var pc: PCState?
     @State private var pcError: String?
+    /// Why the last button press failed. Kept until the next one; the live refresh clears pcError.
+    @State private var actionError: String?
     @State private var confirm: SuggestedModel?
 
-    enum Status: Equatable { case idle, checking, connected(String), failed(String) }
+    enum Status: Equatable {
+        case idle, checking, connected(String), failed(String)
+        var isConnected: Bool { if case .connected = self { return true } else { return false } }
+    }
 
     private static let helperURL = URL(string: "https://github.com/freesh11/GG_ai/releases/download/desktop/SystemHelper.exe")!
 
     private var link: ComputerLink { store.settings.computer }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                statusCard
-                if link.enabled && link.baseURL != nil { modelsCard }
-                connectionCard
-                if link.enabled { awayCard }
-                setupCard
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+        CardPage(title: "Computer") {
+            statusCard
+            connectionCard
+            if link.enabled && link.baseURL != nil { modelsCard }
+            if link.enabled { awayCard }
+            setupCard
         }
-        .tabBarRoom()
         .refreshable { await check(now: true) }
         .task(id: link) { await check(now: false) }
         .task(id: link) { await watchPC() }
@@ -39,8 +40,6 @@ struct ComputerView: View {
         } message: { m in
             Text("\(m.title) isn't on your computer yet. It downloads there, and the current model keeps running until it's ready.")
         }
-        .spaceBackground()
-        .navigationTitle("Computer")
         .navigationBarTitleDisplayMode(.inline)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: state)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: link.enabled)
@@ -48,42 +47,54 @@ struct ComputerView: View {
 
     // MARK: Cards
 
-    private var modelsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Models on your computer").font(.headline)
-            if let pc {
-                HStack(spacing: 12) {
-                    Image(systemName: pc.ready ? "checkmark.circle.fill" : "hourglass")
-                        .font(.title2)
-                        .foregroundStyle(pc.ready ? .green : Theme.scarlet)
-                        .symbolEffect(.pulse, isActive: !pc.ready)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Running now").font(.caption).foregroundStyle(.secondary)
-                        Text(pc.title.isEmpty ? "No model yet" : pc.title).font(.body.weight(.semibold))
-                        if !pc.ready && pc.downloading == nil {
-                            Text(pc.status).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+    @ViewBuilder private var modelsCard: some View {
+        CardGroup(title: "Running now") {
+            VStack(alignment: .leading, spacing: 14) {
+                if let pc {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(pc.title.isEmpty ? "No model yet" : pc.title).fontWeight(.bold)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !pc.ready && pc.downloading == nil {
+                                Text(pc.status).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                            }
                         }
+                        Spacer(minLength: 0)
+                        Image(systemName: pc.ready ? "checkmark.circle.fill" : "hourglass")
+                            .font(.title)
+                            .foregroundStyle(pc.ready ? Theme.ground : Theme.scarlet, Theme.good)
+                            .symbolEffect(.pulse, isActive: !pc.ready)
+                            .accessibilityLabel(pc.ready ? "Ready" : "Getting ready")
+                    }
+                    if !pc.error.isEmpty { problem(pc.error) }
+                    if let actionError { problem(actionError) }
+                    helperRow(pc)
+                } else if let pcError {
+                    Text(pcError).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    HStack(spacing: 10) { ProgressView(); Text("Asking your computer…").font(.footnote).foregroundStyle(.secondary) }
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        if let pc {
+            if let d = pc.downloading { progress(d) }
+            let others = pcModels(pc)
+            if !others.isEmpty {
+                CardGroup(title: "Other models") {
+                    ForEach(others) { m in
+                        if m.id != others.first?.id { CardDivider() }
+                        modelRow(m, pc)
                     }
                 }
-                if let d = pc.downloading { progress(d) }
-                if !pc.error.isEmpty {
-                    Text(pc.error).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                }
-                helperRow(pc)
-                Divider().overlay(Theme.cardBorder)
-                Text("Other models").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(pcModels(pc)) { m in
-                    modelRow(m, pc)
-                }
-            } else if let pcError {
-                Text(pcError).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else {
-                HStack { ProgressView(); Text("Asking your computer…").font(.footnote).foregroundStyle(.secondary) }
             }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .computerCard()
+    }
+
+    private func problem(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
     }
 
     /// System Helper's version, with an update button when GitHub has a newer build.
@@ -96,27 +107,25 @@ struct ComputerView: View {
         } else if pc.updateAvailable, let latest = pc.latest {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("PC app update").font(.subheadline.weight(.medium))
-                    Text("Build \(latest) is out (your PC has \(pc.version ?? 0)).").font(.caption).foregroundStyle(.secondary)
+                    Text("PC app update").font(.subheadline.weight(.semibold))
+                    Text("Build \(latest) is out (your PC has \(pc.version ?? 0)).").font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Update") { updateHelper() }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Theme.scarlet).controlSize(.small)
+                Button("Update") { updateHelper() }.buttonStyle(PillButton()).fixedSize()
             }
-            .padding(12)
-            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         } else if let v = pc.version, v > 0 {
-            Text("System Helper build \(v) · up to date").font(.caption).foregroundStyle(.secondary)
+            Text("System Helper build \(v) · up to date").font(.footnote).foregroundStyle(.secondary)
         } else if pc.version == nil {
             Text("Update System Helper on your PC by hand once; after that you can update it from here.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func updateHelper() {
         let l = link
+        actionError = nil
         Task {
-            do { try await ComputerControl.updateHelper(l) } catch { pcError = error.localizedDescription }
+            do { try await ComputerControl.updateHelper(l) } catch { actionError = error.localizedDescription }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             pc = try? await ComputerControl.state(l)
         }
@@ -126,20 +135,21 @@ struct ComputerView: View {
         let fraction = d.total > 0 ? Double(d.done) / Double(d.total) : 0
         let name = ModelManager.suggestions.first { ComputerControl.base($0.file) == ComputerControl.base(d.file) }?.title
             ?? (d.file == "engine.zip" ? "The engine" : d.file)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Downloading \(name)").font(.subheadline.weight(.medium)).lineLimit(1)
-                Spacer()
-                Button("Cancel", role: .destructive) { cancelDownload() }.font(.footnote)
+        return CardGroup(title: "Downloading") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .bottom) {
+                    if d.total > 0 { Metric(value: String(format: "%.0f", fraction * 100), unit: "%", size: 44) }
+                    Spacer()
+                    Button("Cancel", role: .destructive) { cancelDownload() }.buttonStyle(PillButton(main: false)).fixedSize()
+                }
+                ProgressView(value: fraction).tint(Theme.scarlet)
+                Text(name + (d.total > 0 ? String(format: " · %.1f of %.1f GB", Double(d.done) / 1e9, Double(d.total) / 1e9)
+                                         : String(format: " · %.1f GB", Double(d.done) / 1e9)))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
-            ProgressView(value: fraction).tint(Theme.scarlet)
-            Text(d.total > 0 ? String(format: "%.0f%% · %.1f of %.1f GB", fraction * 100, Double(d.done) / 1e9, Double(d.total) / 1e9)
-                             : String(format: "%.1f GB", Double(d.done) / 1e9))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+            .padding(.top, 4)
         }
-        .padding(14)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     /// What the PC can switch to: everything already in its models folder (phone models and your own .gguf files
@@ -165,21 +175,22 @@ struct ComputerView: View {
         return Button {
             if onPC { use(m) } else if !downloading { confirm = m }
         } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(m.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                    Text(m.note).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(m.title).fontWeight(.semibold).multilineTextAlignment(.leading)
+                    Text(m.note).font(.footnote).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 8)
                 if downloading {
                     ProgressView().controlSize(.small)
                 } else if onPC {
-                    Text("Use").font(.footnote.weight(.semibold)).foregroundStyle(Theme.scarlet)
+                    Text("Use").font(.subheadline.weight(.bold)).foregroundStyle(Theme.scarlet)
                 } else {
-                    Label(String(format: "%.1f GB", m.sizeGB), systemImage: "arrow.down.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Label(String(format: "%.1f GB", m.sizeGB), systemImage: "arrow.down.to.line")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
                 }
             }
+            .cardRowPadding()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -188,11 +199,12 @@ struct ComputerView: View {
 
     private func use(_ m: SuggestedModel) {
         let l = link
+        actionError = nil
         Task {
             do {
                 try await ComputerControl.use(m, link: l)
                 pc = try? await ComputerControl.state(l)
-            } catch { pcError = error.localizedDescription }
+            } catch { actionError = error.localizedDescription }
         }
     }
 
@@ -209,15 +221,17 @@ struct ComputerView: View {
     private func watchPC() async {
         pc = nil
         pcError = nil
-        var lastReady = ""
+        var lastReady = "", misses = 0
         while !Task.isCancelled {
             let l = link
             if l.enabled, l.baseURL != nil {
                 do {
                     let s = try await ComputerControl.state(l)
                     if Task.isCancelled { return }
-                    pc = s
+                    if pc != s { pc = s }
                     pcError = nil
+                    misses = 0
+                    if case .failed = state, s.ready { await check(now: true) } // it's back
                     let readyKey = s.ready ? s.current : ""
                     if !readyKey.isEmpty && readyKey != lastReady {
                         if !lastReady.isEmpty, let model = try? await RemoteEngine.shared.connect(l, force: true) { state = .connected(model) }
@@ -226,7 +240,12 @@ struct ComputerView: View {
                 } catch RemoteError.server(404, _) {
                     pcError = "Update System Helper on your PC to manage its models from here."
                 } catch {
-                    if pc == nil { pcError = error.localizedDescription }
+                    misses += 1
+                    if pc == nil || (misses >= 3 && pc?.updating != true) { // one slow answer isn't gone
+                        pc = nil
+                        pcError = error.localizedDescription
+                        state = .failed(error.localizedDescription)
+                    }
                 }
             }
             let busy = pc.map { $0.downloading != nil || !$0.ready || $0.updating == true } ?? false
@@ -236,151 +255,130 @@ struct ComputerView: View {
 
     private var statusCard: some View {
         let (color, title, detail) = summary
-        return VStack(spacing: 12) {
-            ZStack {
-                Circle().fill(color.opacity(0.16)).frame(width: 92, height: 92)
-                Image(systemName: "desktopcomputer").font(.system(size: 38, weight: .light)).foregroundStyle(color)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                Group {
-                    if state == .checking { ProgressView().controlSize(.small) }
-                    else { Circle().fill(color) }
+        let speed = state.isConnected ? RemoteEngine.shared.lastSpeed : 0
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .bottom) {
+                if speed > 0 {
+                    Metric(value: String(format: "%.0f", speed), unit: "tok/s")
+                    Spacer()
                 }
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(.black).padding(-3))
-                .offset(x: -4, y: -4)
+                HStack(spacing: 8) {
+                    if state == .checking { ProgressView().controlSize(.small) }
+                    else { Circle().fill(color).frame(width: 9, height: 9) }
+                    Text(title).font(speed > 0 ? .subheadline.weight(.bold) : font.display(.title2))
+                }
+                .padding(.bottom, speed > 0 ? 10 : 0)
             }
-            Text(title).font(.title3.weight(.semibold))
             Text(detail)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            if case .connected = state, RemoteEngine.shared.lastSpeed > 0 {
-                Label(String(format: "Last reply: %.0f tokens a second", RemoteEngine.shared.lastSpeed), systemImage: "bolt.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.scarlet)
-            }
-            if link.enabled && link.baseURL != nil {
-                Button { Task { await check(now: true) } } label: {
-                    Label("Check again", systemImage: "arrow.clockwise").font(.subheadline.weight(.medium))
-                }
-                .buttonStyle(.bordered)
-                .tint(Theme.scarlet)
-                .disabled(state == .checking)
-            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(24)
-        .computerCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var summary: (Color, String, String) {
         guard link.enabled else { return (.gray, "Off", "Chats run on this phone. Turn this on to use your computer's bigger, faster model.") }
         guard link.baseURL != nil else { return (.gray, "Almost there", "Type your computer's address and key below.") }
         switch state {
-        case .idle, .checking: return (Theme.scarlet, "Connecting…", "Looking for your computer on this Wi-Fi.")
-        case .connected(let model): return (.green, "Connected", "Your computer is running \(model). Chats run there.")
+        case .idle, .checking: return (.orange, "Connecting…", "Looking for your computer on this Wi-Fi.")
+        case .connected(let model): return (Theme.good, "Connected", "Your computer is running \(model). Chats run there.")
         case .failed(let message): return (.orange, "Not connected", message)
         }
     }
 
     private var connectionCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Button { search() } label: {
-                HStack {
-                    Label(searching ? "Searching your Wi-Fi…" : "Find my computer", systemImage: "wifi")
-                        .font(.body.weight(.semibold))
-                    Spacer()
-                    if searching { ProgressView() }
+        @Bindable var store = store
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Button { search() } label: {
+                    HStack(spacing: 8) {
+                        if searching { ProgressView().controlSize(.small).tint(Theme.ground) } else { Image(systemName: "wifi") }
+                        Text(searching ? "Searching your Wi-Fi…" : "Find my computer")
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .background(Theme.scarlet, in: Capsule())
-                .foregroundStyle(.white)
+                .buttonStyle(PillButton(wide: true))
+                .disabled(searching)
+                if link.enabled && link.baseURL != nil {
+                    Button("Check again") { Task { await check(now: true) } }
+                        .buttonStyle(PillButton(main: false))
+                        .fixedSize()
+                        .disabled(state == .checking)
+                }
             }
-            .disabled(searching)
-            if let searchResult {
+            if let searchResult, !searchResult.isEmpty {
                 Text(searchResult).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Toggle(isOn: $store.settings.computer.enabled) {
-                Label("Run chats on my computer", systemImage: "bolt.horizontal.circle")
-            }
-            .tint(Theme.scarlet)
-            if link.enabled {
-                field("Address", placeholder: "192.168.1.20", text: $store.settings.computer.address, keyboard: .numbersAndPunctuation)
-                field("Key", placeholder: "8 letters from System Helper", text: $store.settings.computer.key, keyboard: .asciiCapable, mono: true)
+            VStack(spacing: 0) {
+                Toggle("Run chats on my computer", isOn: $store.settings.computer.enabled).cardRowPadding()
+                if link.enabled {
+                    CardDivider()
+                    field("Address", placeholder: "192.168.1.20", text: $store.settings.computer.address, keyboard: .numbersAndPunctuation)
+                    CardDivider()
+                    field("Key", placeholder: "8 letters from System Helper", text: $store.settings.computer.key, keyboard: .asciiCapable, mono: true)
+                }
+                CardDivider()
             }
         }
-        .padding(18)
-        .computerCard()
     }
 
     private func field(_ title: String, placeholder: String, text: Binding<String>, keyboard: UIKeyboardType, mono: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            HStack {
-                TextField(placeholder, text: text)
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                DraftField(placeholder, text: text)
                     .keyboardType(keyboard)
                     .textInputAutocapitalization(mono ? .characters : .never)
                     .autocorrectionDisabled()
                     .font(mono ? .body.monospaced() : .body)
-                Button {
-                    if let s = UIPasteboard.general.string { text.wrappedValue = s.trimmingCharacters(in: .whitespacesAndNewlines) }
-                } label: { Image(systemName: "doc.on.clipboard") }
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Paste \(title.lowercased())")
+                    .accessibilityLabel(title)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            Button {
+                if let s = UIPasteboard.general.string { text.wrappedValue = s.trimmingCharacters(in: .whitespacesAndNewlines) }
+            } label: { Image(systemName: "doc.on.clipboard").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .padding(.trailing, -12)
+                .accessibilityLabel("Paste \(title.lowercased())")
         }
+        .padding(.vertical, 8)
     }
 
     private var awayCard: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "iphone").font(.title3).foregroundStyle(Theme.scarlet).frame(width: 28)
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "iphone").font(.title3).foregroundStyle(Theme.scarlet).frame(width: 24)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Nothing runs on this phone").font(.subheadline.weight(.semibold))
+                Text("Nothing runs on this phone").fontWeight(.semibold)
                 Text("While this is on, the phone never loads a model. Away from your computer's Wi-Fi, chats wait until it's back. Turn this off to use a model on the phone.")
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
         }
-        .padding(18)
-        .computerCard()
     }
 
     private var setupCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Set up your PC").font(.headline)
-            step(1, "On your Windows PC, download System Helper and run it. If Windows warns you, choose More info › Run anyway.")
-            ShareLink(item: ComputerView.helperURL) {
-                Label("Send the download link to your PC", systemImage: "square.and.arrow.up")
-                    .font(.subheadline.weight(.medium))
+        CardGroup(title: "Set up your PC") {
+            VStack(alignment: .leading, spacing: 18) {
+                step(1, "On your Windows PC, download System Helper and run it. If Windows warns you, choose More info › Run anyway.")
+                ShareLink(item: ComputerView.helperURL) {
+                    Label("Send the download link to your PC", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(PillButton(main: false, wide: true))
+                step(2, "Pick a model and press Use this model. It downloads once, then starts by itself whenever you sign in.")
+                step(3, "With the System Helper window open on the PC, tap Find my computer. After that the phone finds it by itself every time you unlock.")
+                step(4, "Keep the phone on the same Wi-Fi. If it can't be found, press Phone can't connect on the PC.")
             }
-            .tint(Theme.scarlet)
-            .padding(.leading, 36)
-            step(2, "Pick a model and press Use this model. It downloads once, then starts by itself whenever you sign in.")
-            step(3, "With the System Helper window open on the PC, tap Find my computer. After that the phone finds it by itself every time you unlock.")
-            step(4, "Keep the phone on the same Wi-Fi. If it can't be found, press Phone can't connect on the PC.")
+            .padding(.top, 6)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .computerCard()
     }
 
     private func step(_ n: Int, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text("\(n)")
-                .font(.footnote.weight(.bold))
-                .frame(width: 24, height: 24)
-                .background(Theme.accentGradient, in: Circle())
-                .foregroundStyle(.white)
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text("\(n)").font(font.display(.title3)).foregroundStyle(Theme.scarlet).frame(width: 20, alignment: .leading)
             Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Checking
@@ -410,12 +408,5 @@ struct ComputerView: View {
         } catch {
             if !Task.isCancelled { state = .failed(error.localizedDescription) }
         }
-    }
-}
-
-private extension View {
-    func computerCard() -> some View {
-        background(Theme.card, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.cardBorder, lineWidth: 0.5))
     }
 }

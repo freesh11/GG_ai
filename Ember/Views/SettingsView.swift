@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @EnvironmentObject var store: DataStore
-    @State private var stopText = ""
+    @Environment(DataStore.self) private var store
+    @State private var confirmRestore = false
     @State private var birthPick = Date()
     @State private var confirmBirthday = false
 
@@ -18,13 +18,13 @@ struct SettingsView: View {
     ]
 
     var body: some View {
+        @Bindable var store = store
         NavigationStack {
-            CardPage {
+            CardPage(title: "Settings") {
                 CardGroup(title: "You", footer: "Replaces {{user}} in cards and prompts.") {
-                    TextField("Your name", text: $store.settings.persona.name).cardRowPadding()
+                    DraftField("Your name", text: $store.settings.persona.name).cardRowPadding()
                     CardDivider()
-                    TextField("About you (optional): looks, personality…", text: $store.settings.persona.description, axis: .vertical)
-                        .lineLimit(2...6)
+                    DraftField("About you (optional): looks, personality…", text: $store.settings.persona.description, lines: 2...6)
                         .cardRowPadding()
                 }
 
@@ -44,7 +44,9 @@ struct SettingsView: View {
                     } else {
                         DatePicker("Birthday", selection: $birthPick, in: ...Date(), displayedComponents: .date).cardRowPadding()
                         CardDivider()
-                        Button("Confirm birthday") { confirmBirthday = true }.cardRowPadding()
+                        Button("Confirm birthday") { confirmBirthday = true }
+                            .disabled(Calendar.current.isDateInToday(birthPick)) // it's permanent, so not before a date is picked
+                            .buttonStyle(CardRowButton())
                     }
                 }
                 .alert("Is \(birthPick.formatted(date: .long, time: .omitted)) your birthday?", isPresented: $confirmBirthday) {
@@ -62,13 +64,14 @@ struct SettingsView: View {
                         .cardRowPadding()
                 }
 
-                CardGroup(footer: "Run chats on your Windows PC over Wi-Fi: bigger, faster models.") {
-                    NavRow(title: "Computer", value: store.settings.computer.enabled ? "On" : "Off", icon: "desktopcomputer") {
+                CardGroup {
+                    NavRow(title: "Computer", subtitle: "Run chats on your Windows PC over Wi-Fi: bigger, faster models.",
+                           value: store.settings.computer.enabled ? "On" : "Off", icon: "desktopcomputer") {
                         ComputerView()
                     }
                 }
 
-                CardGroup(title: "Reply styles") {
+                CardGroup(title: "Reply styles", footer: "Long-press a style to delete it.") {
                     PickerRow(title: "Default style", selection: $store.settings.defaultPresetID) {
                         ForEach(store.settings.presets) { p in Text(p.name).tag(p.id) }
                     }
@@ -91,21 +94,16 @@ struct SettingsView: View {
                         p.name = "My style"
                         store.settings.presets.append(p)
                     }
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                     CardDivider()
-                    Button("Restore Chai and Janitor styles") {
-                        for p in [StylePreset.chai, StylePreset.janitor] {
-                            if let i = store.settings.presets.firstIndex(where: { $0.id == p.id }) {
-                                store.settings.presets[i] = p
-                            } else {
-                                store.settings.presets.append(p)
-                            }
-                        }
-                    }
-                    .cardRowPadding()
+                    Button("Restore Chai and Janitor styles") { confirmRestore = true }
+                        .buttonStyle(CardRowButton())
+                        .confirmationDialog("Put Chai and Janitor back to how they came?", isPresented: $confirmRestore, titleVisibility: .visible) {
+                            Button("Restore", role: .destructive, action: restoreStyles)
+                        } message: { Text("Your changes to those two styles are lost. Your own styles stay.") }
                 }
 
-                CardGroup(title: "Chats", footer: "Long-press a style to delete it.") {
+                CardGroup(title: "Chats") {
                     NavRow(title: "Font", value: store.settings.appFont.title) { FontPickerView() }
                     CardDivider()
                     PickerRow(title: "Chat text size", selection: $store.settings.generation.chatTextSize) {
@@ -151,46 +149,51 @@ struct SettingsView: View {
                     CardDivider()
                     SliderRow(title: "Top-P", value: $store.settings.generation.topP, range: 0.5...1, step: 0.01)
                     CardDivider()
-                    Stepper("Top-K: \(store.settings.generation.topK == 0 ? "off" : "\(store.settings.generation.topK)")",
-                            value: $store.settings.generation.topK, in: 0...200, step: 5)
-                        .cardRowPadding()
+                    StepperRow(title: "Top-K", value: $store.settings.generation.topK, range: 0...200, step: 5, zero: "off")
                     CardDivider()
                     SliderRow(title: "Repetition penalty", value: $store.settings.generation.repeatPenalty, range: 1...1.3, step: 0.01)
                     CardDivider()
-                    Stepper("Repetition window: \(store.settings.generation.repeatLastN)",
-                            value: $store.settings.generation.repeatLastN, in: 0...2048, step: 64)
-                        .cardRowPadding()
+                    StepperRow(title: "Repetition window", value: $store.settings.generation.repeatLastN, range: 0...2048, step: 64)
                     CardDivider()
                     SliderRow(title: "DRY strength (0 = off)", value: $store.settings.generation.dryMultiplier, range: 0...2, step: 0.05)
                     CardDivider()
                     Button("Reset sampling to defaults") {
-                        let keepCtx = store.settings.generation.contextSize
-                        let keepTemplate = store.settings.generation.templateOverride
-                        store.settings.generation = GenerationSettings()
-                        store.settings.generation.contextSize = keepCtx
-                        store.settings.generation.templateOverride = keepTemplate
-                        stopText = store.settings.generation.stopStrings.joined(separator: "\n")
+                        // Only the sampling values; this used to reset memory, GPU, text size and stop strings too.
+                        var g = store.settings.generation
+                        let d = GenerationSettings()
+                        g.minP = d.minP; g.topP = d.topP; g.topK = d.topK
+                        g.repeatPenalty = d.repeatPenalty; g.repeatLastN = d.repeatLastN
+                        g.dryMultiplier = d.dryMultiplier; g.dryBase = d.dryBase; g.dryAllowedLength = d.dryAllowedLength
+                        store.settings.generation = g
                     }
-                    .cardRowPadding()
+                    .buttonStyle(CardRowButton())
                 }
 
-                CardGroup(title: "Stop strings (one per line)", footer: "The reply is cut right before any of these. Good for phrases the model keeps ending with. {{user}} and {{char}} work here. Your-name lines like “\(store.settings.persona.name):” are always added.") {
-                    TextEditor(text: $stopText)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 90)
+                CardGroup(title: "Stop strings", footer: "One per line. The reply is cut right before any of these. Good for phrases the model keeps ending with. {{user}} and {{char}} work here. Your-name lines like “\(store.settings.persona.name):” are always added.") {
+                    // Empty lines are kept while you type; whatever reads the list skips them.
+                    DraftField("e.g. What do you say", text: Binding(
+                        get: { store.settings.generation.stopStrings.joined(separator: "\n") },
+                        set: { store.settings.generation.stopStrings = $0.components(separatedBy: "\n") }), lines: 3...10)
+                        .accessibilityLabel("Stop strings, one per line")
                         .font(.callout.monospaced())
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .onChange(of: stopText) { _, t in
-                            store.settings.generation.stopStrings = t.components(separatedBy: "\n").filter { !$0.isEmpty }
-                        }
+                        .padding(16)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
 
                 UpdateSection()
             }
-            .glassNavBar()
+            .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Settings")
-            .onAppear { stopText = store.settings.generation.stopStrings.joined(separator: "\n") }
+        }
+    }
+
+    private func restoreStyles() {
+        for p in [StylePreset.chai, StylePreset.janitor] {
+            if let i = store.settings.presets.firstIndex(where: { $0.id == p.id }) {
+                store.settings.presets[i] = p
+            } else {
+                store.settings.presets.append(p)
+            }
         }
     }
 
@@ -209,21 +212,20 @@ struct PresetEditor: View {
     var body: some View {
         CardPage {
             CardGroup(title: "Name") {
-                TextField("Name", text: $preset.name).cardRowPadding()
+                DraftField("Name", text: $preset.name).cardRowPadding()
             }
             CardGroup(title: "Replies", footer: "About 100–150 tokens feels like Chai; 300–400 feels like Janitor.") {
-                Stepper("Max reply length: \(preset.maxTokens) tokens", value: $preset.maxTokens, in: 32...4096, step: 16)
-                    .cardRowPadding()
+                StepperRow(title: "Max reply length, tokens", value: $preset.maxTokens, range: 32...4096, step: 16)
                 CardDivider()
                 SliderRow(title: "Temperature", value: $preset.temperature, range: 0...2, step: 0.05)
                 CardDivider()
                 Toggle("Cut unfinished last sentence", isOn: $preset.trimIncomplete).cardRowPadding()
             }
             CardGroup(title: "System prompt", footer: "Goes at the top, before the character. Use {{char}} and {{user}}.") {
-                TextField("System prompt", text: $preset.systemPrompt, axis: .vertical).lineLimit(6...30).cardRowPadding()
+                DraftField("System prompt", text: $preset.systemPrompt, lines: 6...30).cardRowPadding()
             }
             CardGroup(title: "Author's note", footer: "Sent right before every reply. Short instructions here work best on small models, e.g. how replies should end.") {
-                TextField("Author's note", text: $preset.authorsNote, axis: .vertical).lineLimit(2...10).cardRowPadding()
+                DraftField("Author's note", text: $preset.authorsNote, lines: 2...10).cardRowPadding()
             }
         }
         .navigationTitle(preset.name)

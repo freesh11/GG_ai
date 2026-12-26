@@ -39,6 +39,9 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
     /// The computer's model, e.g. "Qwen3.6-35B-A3B-Q4_K_M".
     var currentModel: String { locked { modelName } }
 
+    /// The last check or reply reached the computer.
+    var reachable: Bool { locked { checkedAt != nil } }
+
     /// Tokens a second of the last reply written on the computer.
     var lastSpeed: Double { locked { speed } }
     /// How the last reply went on the PC: what it had to re-read, how long that took, how fast it wrote.
@@ -51,8 +54,9 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
     func connect(_ newLink: ComputerLink, force: Bool = false) async throws -> String {
         let fresh = locked { link == newLink && template != nil && (checkedAt.map { Date().timeIntervalSince($0) < 60 } ?? false) }
         if fresh && !force { return locked { modelName } }
-        locked { link = newLink; checkedAt = nil }
-        let props = try await json("props", timeout: 4)
+        locked { if link != newLink { checkedAt = nil }; link = newLink }
+        let props: [String: Any]
+        do { props = try await json("props", timeout: 4) } catch { locked { checkedAt = nil }; throw error }
         let path = props["model_path"] as? String ?? ""
         let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map { String($0) } ?? path
         let model = name.hasSuffix(".gguf") ? String(name.dropLast(5)) : name
@@ -201,6 +205,7 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
 
     /// Network failures mean "check again next time" instead of trusting the last successful check.
     private func mapped(_ error: Error) -> Error {
+        if case RemoteError.badKey = error { locked { checkedAt = nil } }
         if error is URLError {
             locked { checkedAt = nil }
             return RemoteError.unreachable

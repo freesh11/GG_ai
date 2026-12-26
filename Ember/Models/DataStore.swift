@@ -1,21 +1,24 @@
 import Foundation
+import Observation
 import SwiftUI
 import UIKit
 
 /// Holds characters, chats and settings, and saves them as JSON in Application Support.
-@MainActor
-final class DataStore: ObservableObject {
-    @Published var characters: [CharacterCard] = []
-    @Published var chats: [UUID: Chat] = [:]
-    @Published var settings = AppSettings() { didSet { scheduleSave(settingsOnly: true) } }
+@MainActor @Observable
+final class DataStore {
+    var characters: [CharacterCard] = []
+    var chats: [UUID: Chat] = [:]
+    var settings = AppSettings() { didSet { scheduleSave(settingsOnly: true) } }
 
     private let root: URL
     private let avatarDir: URL
     private let chatDir: URL
-    private var saveTask: Task<Void, Never>?
-    private var dirtyChats: Set<UUID> = []
-    private var charactersDirty = false
-    private var settingsDirty = false
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var dirtyChats: Set<UUID> = []
+    @ObservationIgnored private var charactersDirty = false
+    @ObservationIgnored private var settingsDirty = false
+    /// Saves are written here, one after another, so a long chat never holds up the screen.
+    private let saveQueue = DispatchQueue(label: "ember.save", qos: .utility)
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -26,6 +29,7 @@ final class DataStore: ObservableObject {
             try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         }
         load()
+        preloadAvatars()
     }
 
     // MARK: Loading / saving
@@ -61,24 +65,31 @@ final class DataStore: ObservableObject {
         }
     }
 
-    func flush() {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted]
-        if charactersDirty, let d = try? enc.encode(characters) {
-            try? d.write(to: root.appendingPathComponent("characters.json"), options: .atomic)
-        }
-        if settingsDirty, let d = try? enc.encode(settings) {
-            try? d.write(to: root.appendingPathComponent("settings.json"), options: .atomic)
-        }
-        for id in dirtyChats {
-            let url = chatDir.appendingPathComponent("\(id.uuidString).json")
-            if let chat = chats[id], let d = try? enc.encode(chat) {
-                try? d.write(to: url, options: .atomic)
-            } else {
-                try? FileManager.default.removeItem(at: url)
+    /// `wait`: don't return until it's on disk (iOS may freeze the app right after).
+    func flush(wait: Bool = false) {
+        let cards = charactersDirty ? characters : nil
+        let prefs = settingsDirty ? settings : nil
+        let changed = dirtyChats.map { ($0, chats[$0]) }
+        charactersDirty = false; settingsDirty = false; dirtyChats = []
+        let root = self.root, chatDir = self.chatDir
+        saveQueue.async {
+            let enc = JSONEncoder()
+            if let cards, let d = try? enc.encode(cards) {
+                try? d.write(to: root.appendingPathComponent("characters.json"), options: .atomic)
+            }
+            if let prefs, let d = try? enc.encode(prefs) {
+                try? d.write(to: root.appendingPathComponent("settings.json"), options: .atomic)
+            }
+            for (id, chat) in changed {
+                let url = chatDir.appendingPathComponent("\(id.uuidString).json")
+                if let chat {
+                    if let d = try? enc.encode(chat) { try? d.write(to: url, options: .atomic) }
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
         }
-        charactersDirty = false; settingsDirty = false; dirtyChats = []
+        if wait { saveQueue.sync {} }
     }
 
     // MARK: Characters
@@ -106,26 +117,35 @@ final class DataStore: ObservableObject {
     func setAvatar(_ data: Data?, for id: UUID) {
         if let data { try? data.write(to: avatarURL(id), options: .atomic) }
         else { try? FileManager.default.removeItem(at: avatarURL(id)) }
+        avatarCache.removeObject(forKey: id.uuidString as NSString)
         avatarVersion += 1
     }
 
     /// Bumped when avatars change so views reload images.
-    @Published var avatarVersion = 0
+    var avatarVersion = 0
 
-    // Avatars are drawn in every chat row and redrawn on every streamed word, so decode each file once, shrunk to avatar size.
+    // Card pictures are big files, so each is read once, in the background, and kept shrunk to avatar size.
     private let avatarCache = NSCache<NSString, UIImage>()
-    private var avatarMissing = Set<String>()
 
-    func avatarImage(_ id: UUID) -> UIImage? {
-        let key = "\(id.uuidString)-\(avatarVersion)"
-        if let hit = avatarCache.object(forKey: key as NSString) { return hit }
-        if avatarMissing.contains(key) { return nil }
-        guard let full = UIImage(contentsOfFile: avatarURL(id).path) else { avatarMissing.insert(key); return nil }
-        // 300px on the short side covers the largest avatar (96pt at 3x).
-        let scale = min(1, 300 / max(1, min(full.size.width, full.size.height)))
-        let img = full.preparingThumbnail(of: CGSize(width: full.size.width * scale, height: full.size.height * scale)) ?? full
-        avatarCache.setObject(img, forKey: key as NSString)
+    func cachedAvatar(_ id: UUID) -> UIImage? { avatarCache.object(forKey: id.uuidString as NSString) }
+
+    func loadAvatar(_ id: UUID) async -> UIImage? {
+        if let hit = cachedAvatar(id) { return hit }
+        let url = avatarURL(id)
+        let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let full = UIImage(contentsOfFile: url.path) else { return nil }
+            // 300px on the short side covers the largest avatar (96pt at 3x).
+            let scale = min(1, 300 / max(1, min(full.size.width, full.size.height)))
+            return full.preparingThumbnail(of: CGSize(width: full.size.width * scale, height: full.size.height * scale)) ?? full
+        }.value
+        if let img { avatarCache.setObject(img, forKey: id.uuidString as NSString) }
         return img
+    }
+
+    /// Reads the pictures while the calculator is up, so the list opens with them already there.
+    private func preloadAvatars() {
+        let ids = sortedCharacters.prefix(60).map(\.id)
+        Task { for id in ids { _ = await loadAvatar(id) } }
     }
 
     // MARK: Chats

@@ -86,10 +86,25 @@ enum AppFont: String, CaseIterable, Identifiable, Codable {
         return Font.custom(f.regular, size: AppFont.baseSize(style), relativeTo: style).italic()
     }
 
+    /// Headings: wide and heavy in the system font, bold in the others.
+    func display(_ style: Font.TextStyle) -> Font {
+        if let f = faces { return .custom(f.bold, size: AppFont.baseSize(style), relativeTo: style) }
+        let base = Font.system(style, design: design, weight: .heavy)
+        return self == .system ? base.width(.expanded) : base
+    }
+
+    /// Big numbers, at a fixed size.
+    func number(_ size: CGFloat) -> Font {
+        if let f = faces { return .custom(f.bold, fixedSize: size) }
+        let base = Font.system(size: size, weight: .heavy, design: design)
+        return self == .system ? base.width(.expanded) : base
+    }
+
     /// UIKit version, used for navigation bar titles.
     func uiFont(size: CGFloat, bold: Bool) -> UIFont {
         if let f = faces, let font = UIFont(name: bold ? f.bold : f.regular, size: size) { return font }
         let weight: UIFont.Weight = bold ? .bold : .regular
+        if self == .system, bold { return .systemFont(ofSize: size, weight: .heavy, width: .expanded) }
         let base = UIFont.systemFont(ofSize: size, weight: weight)
         let uiDesign: UIFontDescriptor.SystemDesign
         switch self {
@@ -105,16 +120,18 @@ enum AppFont: String, CaseIterable, Identifiable, Codable {
     /// Makes navigation bar titles use this font (applies to screens opened after the change).
     func applyToNavigationBars() {
         let titleAttrs: [NSAttributedString.Key: Any] = [.font: uiFont(size: 17, bold: true)]
-        let largeAttrs: [NSAttributedString.Key: Any] = [.font: uiFont(size: 34, bold: true)]
-        let bar = UINavigationBar.appearance()
-        bar.titleTextAttributes = titleAttrs
-        bar.largeTitleTextAttributes = largeAttrs
+        UINavigationBar.appearance().titleTextAttributes = titleAttrs
     }
+}
+
+extension EnvironmentValues {
+    /// The font picked in Settings, set once by RootView.
+    @Entry var appFont: AppFont = .system
 }
 
 /// Settings screen to choose the font, with a live sample in each one.
 struct FontPickerView: View {
-    @EnvironmentObject var store: DataStore
+    @Environment(DataStore.self) private var store
 
     var body: some View {
         CardPage {
@@ -134,18 +151,18 @@ struct FontPickerView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if store.settings.appFont == f {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
-                            }
+                            CheckMark(on: store.settings.appFont == f)
                         }
                         .foregroundStyle(.primary)
                         .cardRowPadding()
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(store.settings.appFont == f ? .isSelected : [])
                 }
             }
         }
         .navigationTitle("Font")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

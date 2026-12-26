@@ -27,6 +27,14 @@ final class MemoryKeeper {
         return m
     }
 
+    /// Reads a chat's memory from disk in the background (long chats have a big file), ready for `memory(for:)`.
+    func warm(_ id: UUID) async {
+        guard cache[id] == nil else { return }
+        let file = url(id)
+        let m = await Task.detached(priority: .userInitiated) { MemoryKeeper.read(file) }.value
+        if cache[id] == nil { cache[id] = m }
+    }
+
     /// Stops the background pass so a new message isn't kept waiting.
     func pause(_ characterID: UUID) {
         running[characterID]?.cancel()
@@ -183,16 +191,20 @@ final class MemoryKeeper {
 
     private func url(_ id: UUID) -> URL { dir.appendingPathComponent(id.uuidString + ".json") }
 
-    private func load(_ id: UUID) -> ChatMemory {
-        guard let data = try? Data(contentsOf: url(id)),
+    private func load(_ id: UUID) -> ChatMemory { MemoryKeeper.read(url(id)) }
+
+    nonisolated private static func read(_ file: URL) -> ChatMemory {
+        guard let data = try? Data(contentsOf: file),
               let m = try? JSONDecoder().decode(ChatMemory.self, from: data) else { return ChatMemory() }
         return m
     }
 
+    /// One at a time, so an older save can't land on top of a newer one.
+    private let saveQueue = DispatchQueue(label: "ember.memory-save", qos: .utility)
+
     private func save(_ m: ChatMemory, _ id: UUID) {
         cache[id] = m
         let target = url(id)
-        guard let data = try? JSONEncoder().encode(m) else { return }
-        Task.detached(priority: .utility) { try? data.write(to: target, options: .atomic) }
+        saveQueue.async { if let data = try? JSONEncoder().encode(m) { try? data.write(to: target, options: .atomic) } }
     }
 }

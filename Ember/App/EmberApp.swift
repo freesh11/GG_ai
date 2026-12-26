@@ -3,6 +3,12 @@ import UIKit
 
 /// Lets iOS wake the app to finish model downloads that kept going after it was closed.
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        HighRefresh.watchTyping()
+        return true
+    }
+
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         guard identifier == ModelManager.sessionID else { completionHandler(); return }
@@ -16,18 +22,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 @main
 struct EmberApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var store = DataStore()
-    @StateObject private var models = ModelManager.shared
+    @State private var store = DataStore()
+    private let models = ModelManager.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(store)
-                .environmentObject(models)
+                .environment(store)
+                .environment(models)
                 .tint(Theme.scarlet)
                 .onChange(of: scenePhase) { _, phase in
-                    if phase != .active { store.flush() }
+                    if phase != .active { store.flush(wait: true) }
                     if phase == .active { models.refresh() }
                 }
         }
@@ -35,13 +41,13 @@ struct EmberApp: App {
 }
 
 struct RootView: View {
-    @EnvironmentObject var store: DataStore
-    @EnvironmentObject var models: ModelManager
+    @Environment(DataStore.self) private var store
+    @Environment(ModelManager.self) private var models
     @Environment(\.scenePhase) private var scenePhase
     @State private var unlocked = false
     @State private var tab = 0
     @State private var chatPath: [UUID] = []
-    @ObservedObject private var updater = AppUpdater.shared
+    private let updater = AppUpdater.shared
 
     private var showChats: Bool { unlocked || store.settings.unlockCode.isEmpty }
 
@@ -53,21 +59,29 @@ struct RootView: View {
                     CharacterListView(path: $chatPath, openModels: { tab = 1 }, openSettings: { tab = 2 }, lock: {
                         withAnimation(.easeInOut(duration: 0.45)) { unlocked = false }
                     })
+                        .modifier(PageFade())
                         .toolbar(.hidden, for: .tabBar)
                         .tag(0)
                     CharacterBrowserView(onOpenChat: { id in tab = 0; chatPath = [id] }, showDone: false)
+                        .modifier(PageFade())
                         .toolbar(.hidden, for: .tabBar)
                         .tag(3)
-                    NavigationStack { ComputerView() }
+                    NavigationStack { ComputerView().toolbar(.hidden, for: .navigationBar) }
+                        .modifier(PageFade())
                         .toolbar(.hidden, for: .tabBar)
                         .tag(4)
                     ModelsView()
+                        .modifier(PageFade())
                         .toolbar(.hidden, for: .tabBar)
                         .tag(1)
                     SettingsView()
+                        .modifier(PageFade())
                         .toolbar(.hidden, for: .tabBar)
                         .tag(2)
                 }
+                .background(Theme.ground.ignoresSafeArea()) // what shows while a page fades in
+                .onChange(of: tab) { _, _ in HighRefresh.hold() }
+                .onChange(of: chatPath) { _, _ in HighRefresh.hold() }
                 // An inset on the TabView doesn't reach the pages inside it, so the bar floats on top
                 // and each page makes its own room with `.tabBarRoom()`.
                 .overlay(alignment: .bottom) {
@@ -81,6 +95,7 @@ struct RootView: View {
                 }
                 .preferredColorScheme(.dark)
                 .font(store.settings.appFont.font(.body))
+                .environment(\.appFont, store.settings.appFont)
                 .transition(.blurFade)
                 .zIndex(1)
             } else {
@@ -100,7 +115,7 @@ struct RootView: View {
             // Instant (no animation) so nothing private is visible while leaving.
             if phase == .background { unlocked = false }
         }
-        .onReceive(models.$lastInstalled) { name in
+        .onChange(of: models.lastInstalled, initial: true) { _, name in
             // A download finished (maybe while the app was closed): switch to it in Chai style.
             guard let name, models.url(for: name) != nil else { return }
             models.lastInstalled = nil
@@ -124,7 +139,7 @@ struct RootView: View {
     }
 }
 
-/// Floating, fully round tab bar (design A). Tags match the TabView's.
+/// Floating, fully round tab bar. Tags match the TabView's.
 struct PillTabBar: View {
     @Binding var tab: Int
     /// Tab that gets a small dot (an update is waiting in Settings).
@@ -140,37 +155,38 @@ struct PillTabBar: View {
     static var room: CGFloat { 62 - homeIndicatorGap + 20 }
 
     private static let items: [(tag: Int, title: String, icon: String)] = [
-        (0, "Chats", "bubble.left.and.bubble.right.fill"), (3, "Discover", "safari"),
+        (0, "Chats", "bubble.left"), (3, "Discover", "safari"),
         (4, "Computer", "desktopcomputer"), (1, "Models", "cpu"), (2, "Settings", "slider.horizontal.3"),
     ]
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(Self.items, id: \.tag) { item in
                 let on = tab == item.tag
                 Button { tab = item.tag } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: item.icon).font(.system(size: 17, weight: .semibold))
-                        Text(item.title).font(.system(size: 10, weight: on ? .bold : .semibold))
+                    VStack(spacing: 3) {
+                        Image(systemName: item.icon).font(.system(size: 19, weight: on ? .bold : .medium)).frame(height: 24)
+                            .overlay(alignment: .topTrailing) {
+                                if dot == item.tag { Circle().fill(Theme.scarlet).frame(width: 8, height: 8).offset(x: 6, y: -1) }
+                            }
+                        Text(item.title).font(.system(size: 11, weight: on ? .bold : .semibold))
                             .lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .foregroundStyle(on ? Color.white : Color.white.opacity(0.55))
-                    .background(on ? Theme.scarlet : Color.clear, in: Capsule())
-                    .overlay(alignment: .topTrailing) {
-                        if dot == item.tag { Circle().fill(on ? Color.white : Theme.scarlet).frame(width: 8, height: 8).padding(8) }
-                    }
-                    .contentShape(Capsule())
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .foregroundStyle(on ? Theme.scarlet : Color(red: 0.627, green: 0.647, blue: 0.678))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title)
+                .accessibilityValue(dot == item.tag ? "Update available" : "")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(6)
-        .background(Color(red: 0.11, green: 0.11, blue: 0.14).opacity(0.94), in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
+        .animation(.easeOut(duration: 0.15), value: tab)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        // The shadow is on the plain capsule, not the icons, which is far cheaper to draw every frame.
+        .background { Capsule().fill(Theme.raised).shadow(color: .black.opacity(0.5), radius: 16, y: 10) }
         .padding(.horizontal, 16)
     }
 }

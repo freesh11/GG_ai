@@ -1,36 +1,39 @@
 import Foundation
+import Observation
 import SwiftUI
 import UIKit
 
 /// Runs generation for one character's chat and writes results into the DataStore.
-@MainActor
-final class ChatController: ObservableObject {
-    @Published var streamingText: String? = nil
-    @Published var streamingTargetID: UUID? = nil
-    @Published var isGenerating = false
-    @Published var status: String? = nil
-    @Published var errorMessage: String? = nil
-    @Published var lastSpeed: Double? = nil
+@MainActor @Observable
+final class ChatController {
+    var streamingText: String? = nil
+    var streamingTargetID: UUID? = nil
+    var isGenerating = false
+    var status: String? = nil
+    var errorMessage: String? = nil
+    var lastSpeed: Double? = nil
     /// The "--enginechk" report, shown as a sheet.
-    @Published var engineReport: String? = nil
+    var engineReport: String? = nil
     /// True while the model is writing a suggested message for you (not a reply).
-    @Published var isSuggesting = false
+    var isSuggesting = false
+    /// What's typed but not sent. Kept here because leaving the app locks it and closes the chat.
+    @ObservationIgnored var draft = ""
 
     let characterID: UUID
     private let store: DataStore
     private let models: ModelManager
-    private var cancelToken: CancelToken?
+    @ObservationIgnored private var cancelToken: CancelToken?
     /// First history message still sent to the model. Moves forward only when the chat outgrows the context,
     /// so the start of the prompt stays the same between turns and the model doesn't re-read everything.
-    private var historyStart = 0
+    @ObservationIgnored private var historyStart = 0
 
     private struct LoadedConfig: Equatable { var path: String; var ctx: Int; var gpu: Bool; var threads: Int; var compact: Bool }
     private static var loaded: LoadedConfig?
     /// A load in progress, so two callers never load the same model twice.
     private static var loading: (config: LoadedConfig, task: Task<Void, Error>)?
-    private var prewarming = false
+    @ObservationIgnored private var prewarming = false
     /// The chat window (`historyStart`) was worked out by a real reply in this session.
-    private var windowKnown = false
+    @ObservationIgnored private var windowKnown = false
 
     /// One controller per character, kept alive so a reply in progress survives the screen being rebuilt
     /// (for example when the calculator lock closes the chats).
@@ -46,10 +49,10 @@ final class ChatController: ObservableObject {
     enum Mode { case reply, reroll, continueLast }
 
     /// Set when a reply was cut off by leaving the app; it's picked up again when the app is back.
-    private var resumeMode: Mode? = nil
-    private var autoResumes = 0
-    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
-    private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var resumeMode: Mode? = nil
+    @ObservationIgnored private var autoResumes = 0
+    @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     private init(characterID: UUID, store: DataStore, models: ModelManager) {
         self.characterID = characterID
@@ -160,7 +163,7 @@ final class ChatController: ObservableObject {
                 builder.nsfw = settings.nsfw
                 let sent = await fitHistory(chat.messages, builder: builder, prefill: "",
                                             maxTokens: 120, settings: settings.generation, engine: engine)
-                var msgs = builder.messages(history: sent, includeNote: false)
+                var msgs = await builder.build(history: sent, includeNote: false)
                 let ask = builder.macros("Now write {{user}}'s next message in this roleplay, in first person as {{user}} (not {{char}}): what {{user}} says, and any actions in *asterisks*. Keep it short, 1–2 sentences, and fitting the scene. Write only {{user}}'s message, nothing else.")
                 if kind == .chatml || kind == .llama3 {
                     msgs.append(PromptMessage(role: "system", content: ask))
@@ -233,6 +236,7 @@ final class ChatController: ObservableObject {
                     builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
                 }
 
+                let answering = chat.messages.last?.id
                 // Work out which messages go in, and where the reply lands.
                 var history = chat.messages
                 var prefill = ""
@@ -268,7 +272,7 @@ final class ChatController: ObservableObject {
                         builder.others = m.others ?? ""
                     }
                     // Room for ~6,000 tokens of recent chat on top of the fixed parts (plus ~700 for recalled messages).
-                    let fixed = await engine.countTokens(messages: builder.messages(history: []), addAssistant: true,
+                    let fixed = await engine.countTokens(messages: await builder.build(history: []), addAssistant: true,
                                                          templateOverride: settings.generation.templateOverride, suffix: prefill) ?? 0
                     limit = Memory.promptLimit(contextSize: settings.generation.contextSize,
                                                maxTokens: preset.maxTokens, fixedTokens: fixed + 700)
@@ -308,7 +312,7 @@ final class ChatController: ObservableObject {
 
                 let stream = settings.generation.streamText
                 let result = try await engine.generate(
-                    messages: builder.messages(history: sent),
+                    messages: await builder.build(history: sent),
                     templateOverride: settings.generation.templateOverride,
                     prefill: prefill,
                     params: params,
@@ -367,6 +371,8 @@ final class ChatController: ObservableObject {
 
                 // Re-read the chat in case it changed while generating.
                 chat = store.chat(for: card)
+                // "New chat" (or deleting that message) meanwhile: this reply belongs to the old chat.
+                if let answering, !chat.messages.contains(where: { $0.id == answering }) { resumeMode = nil; return }
                 if reply.isEmpty {
                     if result.reason != .cancelled && !interrupted {
                         errorMessage = "The model returned an empty reply. Try rerolling, or check the chat template in Settings."
@@ -468,6 +474,8 @@ final class ChatController: ObservableObject {
         Task {
             defer { self.prewarming = false }
             do {
+                try await Task.sleep(nanoseconds: 500_000_000) // let the page or keyboard finish sliding in first
+                await MemoryKeeper.shared.warm(characterID)
                 let engine = try await activeEngine()
                 if !isGenerating { status = nil }
                 guard !isGenerating, let chat = store.chats[characterID] else { return }
@@ -497,7 +505,7 @@ final class ChatController: ObservableObject {
                                             maxTokens: preset.maxTokens, settings: settings.generation, engine: engine)
                 }
                 guard !isGenerating else { return }
-                try await engine.prefill(messages: builder.messages(history: sent, includeNote: false),
+                try await engine.prefill(messages: await builder.build(history: sent, includeNote: false),
                                                      templateOverride: settings.generation.templateOverride)
             } catch {
                 // Not important: the reply will just read the whole chat when you send.
@@ -514,7 +522,7 @@ final class ChatController: ObservableObject {
         var start = historyStart
         func slice(_ s: Int) -> [ChatMessage] { Array(history[min(s, history.count)...]) }
 
-        guard var n = await engine.countTokens(messages: builder.messages(history: slice(start)),
+        guard var n = await engine.countTokens(messages: await builder.build(history: slice(start)),
                                                 addAssistant: true,
                                                 templateOverride: settings.templateOverride,
                                                 suffix: prefill)
@@ -523,7 +531,7 @@ final class ChatController: ObservableObject {
         // Allow earlier messages back in if a shorter preset freed up room.
         while start > 0, n < budget * 6 / 10 {
             let tryStart = start - 1
-            guard let m = await engine.countTokens(messages: builder.messages(history: slice(tryStart)),
+            guard let m = await engine.countTokens(messages: await builder.build(history: slice(tryStart)),
                                                    addAssistant: true, templateOverride: settings.templateOverride,
                                                    suffix: prefill), m <= budget else { break }
             start = tryStart; n = m
@@ -533,7 +541,7 @@ final class ChatController: ObservableObject {
             let target = budget * 3 / 4
             while n > target && start < history.count - 1 {
                 start += 1
-                guard let m = await engine.countTokens(messages: builder.messages(history: slice(start)),
+                guard let m = await engine.countTokens(messages: await builder.build(history: slice(start)),
                                                        addAssistant: true, templateOverride: settings.templateOverride,
                                                        suffix: prefill) else { break }
                 n = m

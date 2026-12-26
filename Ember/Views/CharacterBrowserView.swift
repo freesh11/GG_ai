@@ -3,7 +3,7 @@ import WebKit
 
 /// In-app browser for character sites. Any PNG or JSON you download is imported as a character right away.
 struct CharacterBrowserView: View {
-    @EnvironmentObject var store: DataStore
+    @Environment(DataStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     var onOpenChat: (UUID) -> Void
     /// Off when it's the Discover tab rather than a full-screen sheet.
@@ -28,7 +28,7 @@ struct CharacterBrowserView: View {
                 .overlay(alignment: .bottom) { banner }
                 .navigationTitle(browser.title)
                 .navigationBarTitleDisplayMode(.inline)
-                .glassNavBar()
+                .pageBackground()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { if showDone { Button("Done") { dismiss() } } }
                     // As a tab the floating bar owns the bottom, so the browser buttons go up top.
@@ -67,22 +67,27 @@ struct CharacterBrowserView: View {
 
     @ViewBuilder private var banner: some View {
         if let notice = browser.notice {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(spacing: 10) {
                 switch notice {
                 case .imported(let id, let name):
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.scarlet)
-                    Text("Imported \(name)").font(.subheadline.weight(.semibold))
+                    Text("Imported \(name)").font(.subheadline.weight(.semibold)).lineLimit(2)
                     Spacer()
-                    Button("Chat") { dismiss(); onOpenChat(id) }.buttonStyle(.borderedProminent)
+                    Button("Chat") { browser.notice = nil; if showDone { dismiss() }; onOpenChat(id) }
+                        .buttonStyle(PillButton()).fixedSize()
                 case .failed(let message):
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.scarlet)
                     Text(message).font(.footnote)
                     Spacer()
                 }
-                Button { browser.notice = nil } label: { Image(systemName: "xmark").foregroundStyle(.secondary) }
+                Button { browser.notice = nil } label: {
+                    Image(systemName: "xmark").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Dismiss")
             }
-            .padding(12)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.leading, 16)
+            .padding(.vertical, 8)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .padding()
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
@@ -156,8 +161,8 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         // Mobile Safari's name, so sites send their phone layout instead of the desktop one.
         web.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
         web.isOpaque = false
-        web.backgroundColor = .black
-        web.scrollView.backgroundColor = .black
+        web.backgroundColor = UIColor(Theme.ground)
+        web.scrollView.backgroundColor = UIColor(Theme.ground)
         super.init()
         web.navigationDelegate = self
         web.uiDelegate = self

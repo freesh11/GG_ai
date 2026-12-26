@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UIKit
 
 struct ModelFile: Identifiable, Hashable {
@@ -22,16 +23,16 @@ struct SuggestedModel: Identifiable {
 }
 
 /// Manages GGUF files in Documents/Models (also visible in the Files app under "On My iPhone › Ember").
-@MainActor
-final class ModelManager: NSObject, ObservableObject {
-    @Published var files: [ModelFile] = []
-    @Published var downloadProgress: Double? = nil
-    @Published var downloadName: String? = nil
-    @Published var downloadError: String? = nil
-    @Published var importing = false
+@MainActor @Observable
+final class ModelManager: NSObject {
+    var files: [ModelFile] = []
+    var downloadProgress: Double? = nil
+    var downloadName: String? = nil
+    var downloadError: String? = nil
+    var importing = false
     /// Set when a download finishes, so the app can switch to the new model.
     /// Saved, because a download can finish while the app is closed.
-    @Published var lastInstalled: String? = UserDefaults.standard.string(forKey: "ember.lastInstalled") {
+    var lastInstalled: String? = UserDefaults.standard.string(forKey: "ember.lastInstalled") {
         didSet { UserDefaults.standard.set(lastInstalled, forKey: "ember.lastInstalled") }
     }
 
@@ -41,8 +42,8 @@ final class ModelManager: NSObject, ObservableObject {
     static var backgroundCompletion: (() -> Void)?
 
     let dir: URL
-    private var session: URLSession!
-    private var task: URLSessionDownloadTask?
+    @ObservationIgnored private var session: URLSession!
+    @ObservationIgnored private var task: URLSessionDownloadTask?
 
     static let suggestions: [SuggestedModel] = [
         .init(title: "Lumimaid v0.2 8B", note: "Closest to Chai: casual, affectionate, uncensored. Start here.",

@@ -24,6 +24,11 @@ struct PromptBuilder {
     var memories: [String] = []
     var facts = ""
 
+    /// `messages`, put together off the main thread: a long card and chat take longer than a frame.
+    func build(history: [ChatMessage], includeNote: Bool = true) async -> [PromptMessage] {
+        await Task.detached(priority: .userInitiated) { self.messages(history: history, includeNote: includeNote) }.value
+    }
+
     func macros(_ text: String) -> String {
         var t = text
         for (pattern, value) in [("{{char}}", card.name), ("{{user}}", persona.name),
