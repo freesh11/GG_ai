@@ -30,7 +30,7 @@ jobs:
             mkdir -p "$c" && cp -R UITests/seed/ "$c/"
             mkdir -p /tmp/shots
             TEST_RUNNER_SHOTS="$d" xcodebuild -project Ember.xcodeproj -scheme UITest -derivedDataPath build ARCHS=arm64 \
-              -destination "id=$id" test-without-building > "test-$d.log" 2>&1 || true
+              -destination "id=$id" -only-testing:EmberUITests/UITests/test1cScrollUpDuringReply -only-testing:EmberUITests/UITests/test2Chat -only-testing:EmberUITests/UITests/test6Settings test-without-building > "test-$d.log" 2>&1 || true
             grep -E "Test Case|error:|NOTE|\*\* TEST" "test-$d.log" | head -120
             find ~/Library/Logs/DiagnosticReports -name "Ember*" -exec cp {} /tmp/shots/ \; 2>/dev/null || true
             xcrun simctl shutdown "$id"

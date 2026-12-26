@@ -100,8 +100,8 @@ final class UITests: XCTestCase {
         note("draft kept: \((box.value as? String) ?? "nil")")
     }
 
-    func test2cScrollUpDuringReply() {
-        open("Riley")
+    func test1cScrollUpDuringReply() {
+        open("Riley"); shot("opened-at-bottom")
         tap(app.buttons["Reroll"], "Reroll"); sleep(2); app.swipeDown(); usleep(500_000); shot("reading-back-1"); sleep(2); shot("reading-back-2")
         sleep(6); shot("reading-back-3-done")
         app.swipeUp(); app.swipeUp(); sleep(1); shot("reading-back-4-bottom")
@@ -160,7 +160,7 @@ final class UITests: XCTestCase {
         if tap(name, "Your name") { sleep(1); shot("settings-keyboard") }
         app.terminate(); app.launch(); unlock(); tab("Settings")
         for t in ["Font", "Chai (short texting)"] {
-            let r = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", t)).element(boundBy: 0)
+            let r = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", t == "Font" ? t : "Chai (short texting), 170")).element(boundBy: 0)
             var k = 0; while !(r.exists && r.isHittable) && k < 8 { app.swipeUp(velocity: .slow); k += 1 }
             tap(r, t); sleep(1); shot("sub-\(t.prefix(4))"); bottom(3); shot("sub-\(t.prefix(4))-bottom")
             app.navigationBars.buttons.firstMatch.tap(); sleep(1)
