@@ -29,6 +29,11 @@ final class UITests: XCTestCase {
         sleep(1)
     }
 
+    func open(_ who: String) {
+        let e = app.staticTexts[who].firstMatch
+        for _ in 0..<3 where !(e.exists && e.isHittable) { app.swipeUp() }
+        tap(e, who); sleep(2)
+    }
     func note(_ s: String) { print("NOTE \(String(format: "%.2f", Date().timeIntervalSince1970)) \(name): \(s)") }
     func shot(_ s: String) {
         UITests.n += 1
@@ -63,7 +68,7 @@ final class UITests: XCTestCase {
     }
 
     func test2Chat() {
-        tap(app.staticTexts["Riley"].firstMatch, "Riley"); sleep(2); shot("chat-end")
+        open("Riley"); shot("chat-end")
         app.swipeDown(); app.swipeDown(); sleep(1); shot("chat-scrolled-up")
         app.swipeUp(); app.swipeUp(); app.swipeUp(); sleep(1)
         let box = app.textViews["Message"].exists ? app.textViews["Message"] : app.textFields["Message"]
@@ -96,7 +101,7 @@ final class UITests: XCTestCase {
     }
 
     func test2cScrollUpDuringReply() {
-        tap(app.staticTexts["Riley"].firstMatch, "Riley"); sleep(1)
+        open("Riley")
         tap(app.buttons["Reroll"], "Reroll"); sleep(2); app.swipeDown(); usleep(500_000); shot("reading-back-1"); sleep(2); shot("reading-back-2")
         sleep(6); shot("reading-back-3-done")
         app.swipeUp(); app.swipeUp(); sleep(1); shot("reading-back-4-bottom")
@@ -115,7 +120,7 @@ final class UITests: XCTestCase {
         tap(app.buttons["Cancel"], "Cancel"); shot("editor-cancelled")
     }
 
-    func test6bZeroCode() {
+    func test9ZeroCode() {
         tab("Settings")
         let code = app.textFields["Unlock code"]
         var k = 0; while !(code.exists && code.isHittable) && k < 8 { app.swipeUp(velocity: .slow); k += 1 }
