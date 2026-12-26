@@ -701,7 +701,7 @@ namespace SystemHelper
                         ct.ThrowIfCancellationRequested();
                         object[] rows = null;
                         try { rows = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json) as object[]; } catch { }
-                        if (rows == null) { Log("Benchmark gave no result: " + errors); return list; }
+                        if (rows == null) { Log($"Benchmark gave no result (exit code {p.ExitCode:X}): " + errors); return list; }
                         foreach (var row in rows.OfType<Dictionary<string, object>>())
                             list.Add((Convert.ToInt32(row["n_prompt"]), Convert.ToInt32(row["n_threads"]), Convert.ToDouble(row["avg_ts"])));
                     }
