@@ -730,6 +730,7 @@ namespace SystemHelper
         /// The switch on Home. Restarts the engine, and the notes model with it, in their new places.
         public async Task SetMaxSpeed(bool on)
         {
+            if (Cfg.MaxSpeed == on) return; // the window setting its switch when it opens
             Cfg.MaxSpeed = on;
             Cfg.Save();
             safeMode = false;

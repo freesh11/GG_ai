@@ -165,7 +165,7 @@
 
           <Border Style="{StaticResource CardBox}">
             <DockPanel>
-              <CheckBox x:Name="MaxSpeed" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="ToggleMaxSpeed" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Max speed"/>
+              <CheckBox x:Name="MaxSpeed" DockPanel.Dock="Right" Style="{StaticResource Switch}" Checked="ToggleMaxSpeed" Unchecked="ToggleMaxSpeed" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Max speed"/>
               <StackPanel><TextBlock Style="{StaticResource H2}" Text="Max speed"/>
                 <TextBlock x:Name="MaxText" Style="{StaticResource Small}" Margin="0,4,0,0"/></StackPanel>
             </DockPanel>
