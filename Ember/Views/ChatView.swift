@@ -83,7 +83,12 @@ struct ChatView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
             }
-            .openAtBottom()
+            .openAtBottom(following: following)
+            .onAppear {
+                // Again after the first layout: until then the heights of a long chat are only guesses.
+                scrollDown(proxy, animated: false)
+                DispatchQueue.main.async { scrollDown(proxy, animated: false) }
+            }
             .modifier(ReadingBack(following: $following))
             .scrollDismissesKeyboard(.interactively)
             .dynamicTypeSize(store.settings.generation.chatDynamicType)
@@ -359,10 +364,11 @@ private extension View {
         lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Opens a chat on its newest message, without scrolling there after it's drawn.
-    @ViewBuilder func openAtBottom() -> some View {
+    /// Opens a chat on its newest message, and stays there as it grows unless you've scrolled up.
+    @ViewBuilder func openAtBottom(following: Bool) -> some View {
         if #available(iOS 18.0, *) {
             defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(following ? .bottom : nil, for: .sizeChanges)
         } else {
             defaultScrollAnchor(.bottom)
         }

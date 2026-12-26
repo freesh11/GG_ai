@@ -384,7 +384,11 @@ struct SliderRow: View {
                 Spacer()
                 Text(String(format: "%.2f", value)).font(font.display(.body)).monospacedDigit()
             }
-            Slider(value: $value, in: range, step: step) { Text(title) }
+            // Rounded here rather than with `step:`, which draws a row of tick dots under the slider.
+            Slider(value: Binding(get: { value }, set: { new in
+                let v = (new / step).rounded() * step
+                if v != value { value = v }
+            }), in: range) { Text(title) }
         }
         .cardRowPadding()
     }
