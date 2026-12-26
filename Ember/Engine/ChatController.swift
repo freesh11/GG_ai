@@ -311,6 +311,7 @@ final class ChatController {
                     .filter { !$0.isEmpty }
 
                 let stream = settings.generation.streamText
+                let oneBlock = preset.systemPrompt == StylePreset.gemmaPrompt
                 let result = try await engine.generate(
                     messages: await builder.build(history: sent),
                     templateOverride: settings.generation.templateOverride,
@@ -321,7 +322,10 @@ final class ChatController {
                     Task { @MainActor in
                         guard let self else { return }
                         if self.status != nil { self.status = nil }
-                        if stream { self.streamingText = TextUtil.stripThink(text) }
+                        guard stream else { return }
+                        // Already cut the way the finished reply will be, so nothing appears and then vanishes.
+                        let shown = oneBlock ? TextUtil.oneBlock(TextUtil.stripThink(text)) : TextUtil.stripThink(text)
+                        if self.streamingText != shown { self.streamingText = shown }
                     }
                 }
                 status = nil
@@ -350,11 +354,7 @@ final class ChatController {
                     reply = builder.clean(result.text, trim: trim)
                 }
                 if preset.systemPrompt == StylePreset.gemmaPrompt {
-                    // One block of text. If the first is only an action, the line that goes with it comes along.
-                    let blocks = reply.components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-                    if let first = blocks.first {
-                        reply = first.contains("\"") || blocks.count == 1 ? first : first + " " + blocks[1]
-                    }
+                    reply = TextUtil.oneBlock(reply)
                 }
                 if preset.systemPrompt == StylePreset.gemmaPrompt && !interrupted { reply = TextUtil.dropSpokenQuestion(reply) }
                 if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }

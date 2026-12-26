@@ -68,7 +68,7 @@ struct SettingsView: View {
                 }
 
                 CardGroup {
-                    NavRow(title: "Computer", subtitle: "Run chats on your Windows PC over Wi-Fi: bigger, faster models.",
+                    NavRow(title: "Computer", subtitle: "Run chats on your Windows PC over Wi\u{2011}Fi: bigger, faster models.",
                            value: store.settings.computer.enabled ? "On" : "Off", icon: "desktopcomputer") {
                         ComputerView()
                     }
