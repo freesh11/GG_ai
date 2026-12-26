@@ -98,7 +98,8 @@ struct ModelsView: View {
                 }
 
                 CardGroup(title: "Download from a link", footer: "On Hugging Face, open Files and versions, long-press the download arrow next to the .gguf file, and copy the link.") {
-                    TextField("https://huggingface.co/…/resolve/main/model.gguf", text: $customURL)
+                    // Verbatim, or the example shows up as a blue link.
+                    TextField("Model link", text: $customURL, prompt: Text(verbatim: "https://huggingface.co/…/model.gguf"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)

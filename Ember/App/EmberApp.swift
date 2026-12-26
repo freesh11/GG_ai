@@ -86,13 +86,17 @@ struct RootView: View {
                 .onChange(of: chatPath) { _, _ in HighRefresh.hold() }
                 // An inset on the TabView doesn't reach the pages inside it, so the bar floats on top
                 // and each page makes its own room with `.tabBarRoom()`.
-                .overlay(alignment: .bottom) {
+                .overlay {
                     // Hidden inside a chat. While typing it stays put behind the keyboard instead of riding up on it;
                     // no keyboard flag, because a flag missed its "hide" when the app locked and kept the bar gone.
                     if !(tab == 0 && !chatPath.isEmpty) {
-                        PillTabBar(tab: $tab, dot: updater.updateAvailable ? 2 : nil)
-                            .offset(y: PillTabBar.homeIndicatorGap) // sink into the home-indicator strip
-                            .ignoresSafeArea(.keyboard)
+                        // Full height, or the keyboard still pushes the bar halfway up.
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            PillTabBar(tab: $tab, dot: updater.updateAvailable ? 2 : nil)
+                                .offset(y: PillTabBar.homeIndicatorGap) // sink into the home-indicator strip
+                        }
+                        .ignoresSafeArea(.keyboard)
                     }
                 }
                 .preferredColorScheme(.dark)

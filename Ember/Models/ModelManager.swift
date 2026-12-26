@@ -91,6 +91,12 @@ final class ModelManager: NSObject {
               sizeGB: 19.6, template: "", pcOnly: true),
     ]
 
+    /// A model's name to show: its title in the list above, or the file name.
+    static func title(for file: String) -> String {
+        suggestions.first { ComputerControl.base($0.file) == ComputerControl.base(file) }?.title
+            ?? file.replacingOccurrences(of: ".gguf", with: "")
+    }
+
     private override init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         dir = docs.appendingPathComponent("Models", isDirectory: true)
