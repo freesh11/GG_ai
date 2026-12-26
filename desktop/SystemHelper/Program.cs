@@ -67,6 +67,9 @@ namespace SystemHelper
         /// What Tune found fastest on this PC: "cuda" or "vulkan", CPU threads (0 = the engine's own choice), and for which model.
         public string Engine = "vulkan", Tuned = "", TuneNote = "";
         public int Threads;
+        /// The chat model gets the whole graphics card and the notes model runs on the CPU; and what Tune measured for both.
+        public bool MaxSpeed;
+        public string MaxNote = "";
 
         static string FilePath => Path.Combine(Helper.Home, "config.txt");
 
@@ -96,6 +99,8 @@ namespace SystemHelper
                     case "threads": int.TryParse(v, out c.Threads); break;
                     case "tuned": c.Tuned = v; break;
                     case "tunenote": c.TuneNote = v; break;
+                    case "maxspeed": c.MaxSpeed = v == "1"; break;
+                    case "maxnote": c.MaxNote = v; break;
                 }
             }
             if (c.Port <= 0) c.Port = 8765;
@@ -107,7 +112,8 @@ namespace SystemHelper
             "model=" + Model, "key=" + Key, "port=" + Port, "context=" + Context, "autostart=" + (AutoStart ? "1" : "0"), "firewall=" + (Firewall ? "1" : "0"),
             "modeltitle=" + ModelTitle, "modelurl=" + ModelUrl, "template=" + Template,
             "compact=" + (Compact ? "1" : "0"), "gpu=" + (Gpu ? "1" : "0"),
-            "engine=" + Engine, "threads=" + Threads, "tuned=" + Tuned, "tunenote=" + TuneNote });
+            "engine=" + Engine, "threads=" + Threads, "tuned=" + Tuned, "tunenote=" + TuneNote,
+            "maxspeed=" + (MaxSpeed ? "1" : "0"), "maxnote=" + MaxNote });
     }
 
     class Helper : ApplicationContext
@@ -151,7 +157,7 @@ namespace SystemHelper
         Side NotesSide => new Side { Name = "notes engine", Exe = "SystemHelperNotes.exe", Port = 8768,
             Url = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
             File = "Qwen3.5-4B-Q4_K_M.gguf",
-            Args = "-c 8192 -fa on -ctk q8_0 -ctv q8_0 -cram 0" + (Cfg.Gpu ? "" : " -ngl 0") };
+            Args = "-c 8192 -fa on -ctk q8_0 -ctv q8_0 -cram 0" + (Cfg.Gpu && !Cfg.MaxSpeed ? "" : " --device none") };
         Side notesSide;
         readonly HttpClient sideHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
 
@@ -493,13 +499,14 @@ namespace SystemHelper
             else if (safeMode) args += moe ? " --n-cpu-moe 99" : "";
             // Mixture-of-experts models (names like 35B-A3B) are bigger than the graphics card: the engine puts attention and
             // the KV cache there first, then as many layers' experts as fit, leaving room for the notes model.
-            else if (moe) args += " --fit on --fit-target " + NotesRoom;
+            else if (moe) args += " --fit on --fit-target " + Room;
             if (!safeMode)
             {
                 if (Cfg.Threads > 0) args += " -t " + Cfg.Threads;
                 args += " --prio 1";
                 // Copied into locked memory, so Windows can't push parts of the model back to disk while the PC sits idle.
-                if (FreeRam() > new FileInfo(model).Length + 4L * 1024 * 1024 * 1024) args += " --load-mode none";
+                // On the graphics card at least 3 GB of the model never needs this memory.
+                if (FreeRam() > new FileInfo(model).Length + (Cfg.Gpu ? 1L : 4L) * 1024 * 1024 * 1024) args += " --load-mode none";
             }
             var p = new Process
             {
@@ -512,7 +519,7 @@ namespace SystemHelper
                 EnableRaisingEvents = true,
             };
             Log("Starting engine: " + model);
-            DataReceivedEventHandler write = (s, e) => { if (e.Data != null) { Log(e.Data); ReadSpeed(e.Data); } };
+            DataReceivedEventHandler write = (s, e) => { if (e.Data != null) { Log(e.Data); ReadSpeed(e.Data); PauseNotes(e.Data); } };
             p.OutputDataReceived += write;
             p.ErrorDataReceived += write;
             p.Exited += (s, e) => ui.Post(_ => OnExit(p), null);
@@ -546,6 +553,7 @@ namespace SystemHelper
         {
             if (quitting || p != server) return; // stopped on purpose
             server = null;
+            ResumeNotes();
             if (!ready && !safeMode) { safeMode = true; Log("The engine didn't start with the fast settings; using the plain ones"); }
             if (++restarts > 3) { SetStatus("The engine keeps stopping. Open the log to see why."); return; }
             SetStatus("The engine stopped. Restarting…");
@@ -557,6 +565,8 @@ namespace SystemHelper
 
         /// Graphics memory (MiB) left for the notes model, so it doesn't spill to the CPU and slow the next reply.
         const int NotesRoom = 3300;
+        /// What the chat model leaves free on the card. In Max speed that's only a little for Windows and the browser.
+        int Room => Cfg.MaxSpeed ? 768 : NotesRoom;
         /// The fast settings didn't start here; plain ones until another model is picked or Tune runs.
         bool safeMode;
         public volatile bool Tuning;
@@ -580,7 +590,7 @@ namespace SystemHelper
             else if (n >= 8) WriteSpeed = speed;
         }
 
-        string TuneKey => Path.GetFileName(Cfg.Model) + "|" + Cfg.Context + "|" + Cfg.Gpu + "|b12774";
+        string TuneKey => Path.GetFileName(Cfg.Model) + "|" + Cfg.Context + "|" + Cfg.Gpu + "|b12774-2";
 
         /// Tunes once per model, by itself, when nobody has touched the PC or chatted for 5 minutes.
         void TuneWhenIdle()
@@ -616,7 +626,10 @@ namespace SystemHelper
                 if (notesSide != null) { KillSide(notesSide); notesSide = null; }
                 int cores = Cpu.Cores, fast = Cpu.FastCores;
                 var results = new List<(string engine, int threads, double read, double write)>();
-                int step = 0, steps = exes.Count + (fast < cores ? 1 : 0);
+                // The experts wait on memory, not maths, so a core or two fewer can be faster.
+                var counts = new[] { fast, (fast + cores) / 2, cores - 1, cores - 2 }.Distinct().Where(n => n > 1 && n < cores).ToArray();
+                bool both = Cfg.Gpu && IsMoe(model);
+                int step = 0, steps = exes.Count + (counts.Length > 0 ? 1 : 0) + (both ? 1 : 0);
                 foreach (var e in exes)
                 {
                     SetStatus($"Tuning for this PC… step {++step} of {steps}");
@@ -631,15 +644,22 @@ namespace SystemHelper
                 var best = results[0];
                 foreach (var x in results) if (Turn(x) < Turn(best) * 0.97) best = x; // a real gain, not noise
                 double start = results[0].write;
-                if (fast < cores)
+                if (counts.Length > 0)
                 {
                     SetStatus($"Tuning for this PC… step {++step} of {steps}");
-                    string counts = string.Join(",", new[] { fast, (fast + cores) / 2 }.Distinct());
-                    foreach (var x in await Bench(exes[best.engine], model, "-p 0 -n 64", counts, cts.Token))
+                    foreach (var x in await Bench(exes[best.engine], model, "-p 0 -n 64", string.Join(",", counts), cts.Token))
                     {
                         Log($"Tune: {best.engine}, {x.threads} threads: writes {x.speed:0.0} tokens a second");
                         if (x.speed > best.write * 1.02) best = (best.engine, x.threads, best.read, x.speed); // 2%: more than noise
                     }
+                }
+                Cfg.MaxNote = "";
+                if (both) // what the Max speed switch would change
+                {
+                    SetStatus($"Tuning for this PC… step {++step} of {steps}");
+                    double other = (await Bench(exes[best.engine], model, "-p 0 -n 64", best.threads.ToString(), cts.Token, Cfg.MaxSpeed ? NotesRoom : 768)).Select(x => x.speed).FirstOrDefault();
+                    Log($"Tune: Max speed {(Cfg.MaxSpeed ? "off" : "on")}: writes {other:0.0} tokens a second");
+                    if (other > 0) Cfg.MaxNote = Cfg.MaxSpeed ? $"{best.write:0.0} tokens a second on, {other:0.0} off" : $"{other:0.0} tokens a second on, {best.write:0.0} off";
                 }
                 Cfg.Engine = best.engine;
                 Cfg.Threads = best.threads == cores ? 0 : best.threads;
@@ -657,10 +677,10 @@ namespace SystemHelper
         }
 
         /// Runs llama.cpp's own benchmark, which ships with the engine.
-        async Task<List<(int prompt, int threads, double speed)>> Bench(string engine, string model, string test, string threads, CancellationToken ct)
+        async Task<List<(int prompt, int threads, double speed)>> Bench(string engine, string model, string test, string threads, CancellationToken ct, int? room = null)
         {
             string exe = Path.Combine(Path.GetDirectoryName(engine), "llama-bench.exe");
-            string gpu = !Cfg.Gpu ? "-ngl 0" : IsMoe(model) ? $"-fitt {NotesRoom} -fitc {Cfg.Context}" : $"-fitt 1024 -fitc {Cfg.Context}";
+            string gpu = !Cfg.Gpu ? "-ngl 0" : IsMoe(model) ? $"-fitt {room ?? Room} -fitc {Cfg.Context}" : $"-fitt 1024 -fitc {Cfg.Context}";
             string args = $"-m \"{model}\" {test} -t {threads} {gpu} -fa on" + (Cfg.Compact ? " -ctk q8_0 -ctv q8_0" : "") + " -b 2048 -ub 1024 -r 2 -o json --prio 1";
             var list = new List<(int, int, double)>();
             using (var p = new Process { StartInfo = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true,
@@ -681,7 +701,7 @@ namespace SystemHelper
                         ct.ThrowIfCancellationRequested();
                         object[] rows = null;
                         try { rows = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json) as object[]; } catch { }
-                        if (rows == null) { Log("Benchmark gave no result: " + errors); return list; }
+                        if (rows == null) { Log($"Benchmark gave no result (exit code {p.ExitCode:X}): " + errors); return list; }
                         foreach (var row in rows.OfType<Dictionary<string, object>>())
                             list.Add((Convert.ToInt32(row["n_prompt"]), Convert.ToInt32(row["n_threads"]), Convert.ToDouble(row["avg_ts"])));
                     }
@@ -707,6 +727,45 @@ namespace SystemHelper
             return GetLastInputInfo(ref i) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - i.Time)) : TimeSpan.Zero;
         }
 
+        /// The switch on Home. Restarts the engine, and the notes model with it, in their new places.
+        public async Task SetMaxSpeed(bool on)
+        {
+            if (Cfg.MaxSpeed == on) return; // the window setting its switch when it opens
+            Cfg.MaxSpeed = on;
+            Cfg.Save();
+            safeMode = false;
+            if (Cfg.Model != "" && !Tuning) await StartAsync();
+        }
+
+        [DllImport("ntdll.dll")] static extern int NtSuspendProcess(IntPtr process);
+        [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr process);
+        readonly object pauseLock = new object();
+        Process paused;
+
+        /// Freezes the notes model while a reply is being written, so the two never share the memory or the card.
+        /// The engine's log says when it starts and finishes a request.
+        void PauseNotes(string line)
+        {
+            if (line.Contains(" release: ")) { ResumeNotes(); return; }
+            if (!line.Contains(" launch_slot_: ")) return;
+            lock (pauseLock)
+            {
+                var notes = notesSide?.P;
+                if (paused != null || notes == null) return;
+                try { if (NtSuspendProcess(notes.Handle) == 0) paused = notes; } catch { } // it just stopped
+            }
+        }
+
+        void ResumeNotes()
+        {
+            lock (pauseLock)
+            {
+                if (paused == null) return;
+                try { NtResumeProcess(paused.Handle); } catch { }
+                paused = null;
+            }
+        }
+
         static long FreeRam() => (long)Ram.Read().free;
 
         void StopServer()
@@ -715,6 +774,7 @@ namespace SystemHelper
             server = null;
             if (p == null) return;
             try { if (!p.HasExited) { p.Kill(); p.WaitForExit(5000); } } catch { }
+            ResumeNotes();
         }
 
         /// Makes sure the memory engine is up (downloads its 37 MB model the first time). Safe to call from any thread.

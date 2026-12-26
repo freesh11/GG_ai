@@ -23,13 +23,6 @@ enum TextUtil {
         return String(decoding: bytes[0..<end], as: UTF8.self)
     }
 
-    /// The first paragraph. If that's only an action, the line that goes with it comes along.
-    static func oneBlock(_ text: String) -> String {
-        let blocks = text.components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard let first = blocks.first else { return text }
-        return first.contains("\"") || blocks.count == 1 ? first : first + " " + blocks[1]
-    }
-
     /// Index where the earliest stop string begins, if any.
     static func firstStop(in text: String, stops: [String]) -> String.Index? {
         var best: String.Index?

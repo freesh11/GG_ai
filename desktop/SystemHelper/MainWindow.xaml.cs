@@ -37,6 +37,7 @@ namespace SystemHelper
             cpu = Meter("Processor");
             gpuMemory.row.Visibility = gpuLoad.row.Visibility = Visibility.Collapsed; // until an NVIDIA card answers
             AutoStart.IsChecked = helper.Cfg.AutoStart;
+            MaxSpeed.IsChecked = helper.Cfg.MaxSpeed;
             helper.StatusChanged += Refresh;
             tick.Tick += (s, e) => { Refresh(); ReadHardware(); };
             IsVisibleChanged += (s, e) =>
@@ -117,6 +118,10 @@ namespace SystemHelper
                 : helper.Tuning ? "Measuring. Chats pause for a few minutes, then start again by themselves."
                 : helper.Cfg.TuneNote != "" ? "Last result: " + helper.Cfg.TuneNote + "."
                 : "Finds the fastest engine and thread count for this PC. It doesn't change the model or how it replies. Takes a few minutes, and also runs by itself once when the PC is idle.";
+
+            MaxSpeed.IsEnabled = !helper.Tuning && helper.Cfg.Gpu;
+            MaxText.Text = "Gives your chat model the whole graphics card. The scene and mood notes then run on the processor, so they can miss a reply when you answer very quickly."
+                + (helper.Cfg.MaxNote != "" ? " Measured: " + helper.Cfg.MaxNote + "." : "");
 
             AddressText.Text = helper.Address;
             KeyText.Text = helper.Cfg.Key;
@@ -220,6 +225,7 @@ namespace SystemHelper
         async void Restart(object sender, RoutedEventArgs e) => await helper.StartAsync();
         async void CancelDownload(object sender, RoutedEventArgs e) => await helper.CancelDownload();
         async void Tune(object sender, RoutedEventArgs e) => await helper.TuneAsync();
+        async void ToggleMaxSpeed(object sender, RoutedEventArgs e) => await helper.SetMaxSpeed(MaxSpeed.IsChecked == true);
         void Firewall(object sender, RoutedEventArgs e) => helper.AllowThroughFirewall();
         void ToggleAutoStart(object sender, RoutedEventArgs e) => helper.SetAutoStart(AutoStart.IsChecked == true);
         void OpenLog(object sender, RoutedEventArgs e) { if (File.Exists(Helper.LogPath)) Process.Start("notepad.exe", "\"" + Helper.LogPath + "\""); }
