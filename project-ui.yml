@@ -1,0 +1,16 @@
+include: [project.yml]
+targets:
+  EmberUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [{path: UITests, includes: ["*.swift"]}]
+    dependencies: [{target: Ember}]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.ember.uitests
+        TEST_TARGET_NAME: Ember
+schemes:
+  UITest:
+    build: {targets: {Ember: all, EmberUITests: [test]}}
+    test: {targets: [EmberUITests], config: Debug}

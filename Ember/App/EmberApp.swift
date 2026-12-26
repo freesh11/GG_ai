@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         HighRefresh.watchTyping()
+        Probe.shared.start()
         return true
     }
 
@@ -52,6 +53,7 @@ struct RootView: View {
     private var showChats: Bool { unlocked || store.settings.unlockCode.isEmpty }
 
     var body: some View {
+        let _ = Probe.hit("Root")
         ZStack {
             if showChats {
                 // The system tab bar is hidden; PillTabBar floats at the bottom instead.

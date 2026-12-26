@@ -43,7 +43,8 @@ struct ChatView: View {
         }
     }
 
-    private func content(card: CharacterCard, chat: Chat) -> some View {
+    @ViewBuilder private func content(card: CharacterCard, chat: Chat) -> some View {
+        let _ = Probe.hit("Chat")
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
@@ -413,6 +414,7 @@ struct MessageRow: View, Equatable {
     }
 
     var body: some View {
+        let _ = Probe.hit("Row")
         if message.role == .user {
             let shape = UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleRadius,
                                                bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: 4, style: .continuous)

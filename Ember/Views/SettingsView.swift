@@ -19,6 +19,7 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var store = store
+        let _ = Probe.hit("Settings")
         NavigationStack {
             CardPage(title: "Settings") {
                 CardGroup(title: "You", footer: "Replaces {{user}} in cards and prompts.") {

@@ -34,6 +34,7 @@ struct CharacterListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            let _ = Probe.hit("List")
             let shown = shownCharacters
             List {
                 Group {
