@@ -322,7 +322,7 @@ final class ChatController {
                         guard let self else { return }
                         if self.status != nil { self.status = nil }
                         guard stream else { return }
-                        let shown = TextUtil.stripThink(text)
+                        let shown = TextUtil.stripNotes(TextUtil.stripThink(text), streaming: true)
                         if self.streamingText != shown { self.streamingText = shown }
                     }
                 }

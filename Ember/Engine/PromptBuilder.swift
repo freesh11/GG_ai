@@ -477,10 +477,13 @@ struct PromptBuilder {
 
     /// Cleans up a finished reply.
     /// Gemma drifts from *action* "speech" (bold, narration without asterisks, speech inside them), so put it back.
-    func tidy(_ text: String) -> String { preset.systemPrompt == StylePreset.gemmaPrompt ? TextUtil.roleplayFormat(text) : text }
+    func tidy(_ text: String) -> String {
+        let t = TextUtil.stripNotes(text)
+        return preset.systemPrompt == StylePreset.gemmaPrompt ? TextUtil.roleplayFormat(t) : t
+    }
 
     func clean(_ raw: String, trim: Bool) -> String {
-        var t = TextUtil.stripThink(raw)
+        var t = TextUtil.stripNotes(TextUtil.stripThink(raw))
         // Drop a leading "Name:" the model sometimes adds.
         for prefix in ["\(card.name):", "\(card.name) :"] where t.trimmingCharacters(in: .whitespaces).hasPrefix(prefix) {
             t = String(t.trimmingCharacters(in: .whitespaces).dropFirst(prefix.count))

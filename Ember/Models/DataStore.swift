@@ -47,7 +47,19 @@ final class DataStore {
         settingsDirty = false
         for c in characters {
             let url = chatDir.appendingPathComponent("\(c.id.uuidString).json")
-            if let d = try? Data(contentsOf: url), let chat = try? dec.decode(Chat.self, from: d) {
+            if let d = try? Data(contentsOf: url), var chat = try? dec.decode(Chat.self, from: d) {
+                chat.messages = chat.messages.compactMap { message in
+                    guard message.role == .character else { return message }
+                    var m = message
+                    m.swipes = m.swipes.map { TextUtil.stripNotes($0) }
+                    let kept = m.swipes.filter { !$0.isEmpty }
+                    if kept.count < m.swipes.count {
+                        m.selected = m.swipes.prefix(m.selected).filter { !$0.isEmpty }.count
+                        m.selected = min(m.selected, max(0, kept.count - 1))
+                        m.swipes = kept
+                    }
+                    return kept.isEmpty ? nil : m
+                }
                 chats[c.id] = chat
             }
         }
