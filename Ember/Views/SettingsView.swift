@@ -3,7 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(DataStore.self) private var store
     @State private var confirmRestore = false
-    @State private var birthPick = Date()
+    /// Whole day: a value that differs every time made this page redraw on every tab change.
+    @State private var birthPick = Calendar.current.startOfDay(for: Date())
     @State private var confirmBirthday = false
 
     private let contextSizes = [2048, 4096, 6144, 8192, 12288, 16384, 24576, 32768]
@@ -22,10 +23,11 @@ struct SettingsView: View {
         NavigationStack {
             CardPage(title: "Settings") {
                 CardGroup(title: "You", footer: "Replaces {{user}} in cards and prompts.") {
-                    DraftField("Your name", text: $store.settings.persona.name).cardRowPadding()
+                    FieldRow(title: "Your name") { DraftField("Your name", text: $store.settings.persona.name) }
                     CardDivider()
-                    DraftField("About you (optional): looks, personality…", text: $store.settings.persona.description, lines: 2...6)
-                        .cardRowPadding()
+                    FieldRow(title: "About you (optional)") {
+                        DraftField("looks, personality…", text: $store.settings.persona.description, lines: 1...6)
+                    }
                 }
 
                 CardGroup(title: "NSFW", footer: store.settings.birthDate == nil
@@ -57,11 +59,12 @@ struct SettingsView: View {
                 CardGroup(title: "Calculator lock", footer: store.settings.unlockCode.isEmpty
                           ? "No code: the app opens straight to your chats."
                           : "The app opens as a working calculator. Type \(store.settings.unlockCode) and press = to open your chats. It locks again whenever you leave the app, or tap the lock on the Chats screen. Clear the code to turn this off.") {
-                    TextField("Unlock code", text: Binding(
-                        get: { store.settings.unlockCode },
-                        set: { store.settings.unlockCode = String($0.filter(\.isNumber).prefix(9)) }))
-                        .keyboardType(.numberPad)
-                        .cardRowPadding()
+                    FieldRow(title: "Unlock code") {
+                        TextField("None", text: Binding(
+                            get: { store.settings.unlockCode },
+                            set: { store.settings.unlockCode = String($0.filter { ("0"..."9").contains($0) }.prefix(9)) }))
+                            .keyboardType(.numberPad)
+                    }
                 }
 
                 CardGroup {

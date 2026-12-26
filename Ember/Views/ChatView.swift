@@ -133,6 +133,9 @@ struct ChatView: View {
                         Text(store.settings.preset(chat.presetID ?? card.presetID).name)
                             .font(font.font(.caption)).foregroundStyle(.secondary).lineLimit(1)
                     }
+                    // The bar squeezes a flexible name down to nothing, so give it what the buttons and speed leave over.
+                    .frame(maxWidth: UIScreen.main.bounds.width - 255, alignment: .leading)
+                    .fixedSize()
                 }
                 .accessibilityElement(children: .combine)
             }

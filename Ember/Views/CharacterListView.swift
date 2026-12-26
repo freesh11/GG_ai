@@ -278,8 +278,7 @@ private struct ModelStrip: View {
             let remote = RemoteEngine.shared
             let online = !pc || remote.reachable
             let file = pc ? remote.currentModel : store.settings.selectedModelFile ?? ""
-            let name = ModelManager.suggestions.first { ComputerControl.base($0.file) == ComputerControl.base(file) }?.title
-                ?? file.replacingOccurrences(of: ".gguf", with: "")
+            let name = ModelManager.title(for: file)
             let speed = pc && online ? remote.lastSpeed : 0
             HStack(alignment: .bottom, spacing: 16) {
                 if speed > 0 {

@@ -73,6 +73,20 @@ enum RPText {
     }
 }
 
+/// A text box with its name above, so it's still clear what it is once it's filled in.
+struct FieldRow<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+            content().accessibilityLabel(title)
+        }
+        .cardRowPadding()
+    }
+}
+
 struct MultilineField: View {
     let title: String
     @Binding var text: String
@@ -80,13 +94,9 @@ struct MultilineField: View {
     var prompt: String = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            TextField(prompt, text: $text, axis: .vertical)
-                .lineLimit(minLines...14)
-                .accessibilityLabel(title)
+        FieldRow(title: title) {
+            TextField(prompt, text: $text, axis: .vertical).lineLimit(minLines...14)
         }
-        .cardRowPadding()
     }
 }
 

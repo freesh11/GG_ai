@@ -133,8 +133,7 @@ struct ComputerView: View {
 
     private func progress(_ d: PCState.Download) -> some View {
         let fraction = d.total > 0 ? Double(d.done) / Double(d.total) : 0
-        let name = ModelManager.suggestions.first { ComputerControl.base($0.file) == ComputerControl.base(d.file) }?.title
-            ?? (d.file == "engine.zip" ? "The engine" : d.file)
+        let name = d.file == "engine.zip" ? "The engine" : ModelManager.title(for: d.file)
         return CardGroup(title: "Downloading") {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .bottom) {
@@ -178,7 +177,8 @@ struct ComputerView: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(m.title).fontWeight(.semibold).multilineTextAlignment(.leading)
-                    Text(m.note).font(.footnote).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
+                    Text(m.note.replacingOccurrences(of: "Computer only. ", with: ""))
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 8)
                 if downloading {
@@ -282,7 +282,7 @@ struct ComputerView: View {
         guard link.baseURL != nil else { return (.gray, "Almost there", "Type your computer's address and key below.") }
         switch state {
         case .idle, .checking: return (.orange, "Connecting…", "Looking for your computer on this Wi-Fi.")
-        case .connected(let model): return (Theme.good, "Connected", "Your computer is running \(model). Chats run there.")
+        case .connected(let model): return (Theme.good, "Connected", "Your computer is running \(ModelManager.title(for: model)). Chats run there.")
         case .failed(let message): return (.orange, "Not connected", message)
         }
     }
@@ -324,8 +324,7 @@ struct ComputerView: View {
 
     private func field(_ title: String, placeholder: String, text: Binding<String>, keyboard: UIKeyboardType, mono: Bool = false) -> some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            FieldRow(title: title) {
                 DraftField(placeholder, text: text)
                     .keyboardType(keyboard)
                     .textInputAutocapitalization(mono ? .characters : .never)
@@ -341,7 +340,6 @@ struct ComputerView: View {
                 .padding(.trailing, -12)
                 .accessibilityLabel("Paste \(title.lowercased())")
         }
-        .padding(.vertical, 8)
     }
 
     private var awayCard: some View {

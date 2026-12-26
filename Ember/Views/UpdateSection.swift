@@ -29,9 +29,9 @@ struct UpdateSection: View {
             CardDivider()
             Button { picking = .profile } label: { checkRow("Provisioning profile", done: updater.hasProfile) }.buttonStyle(CardRowButton())
             CardDivider()
-            SecureField("Certificate password", text: $updater.password)
-                .textContentType(.password)
-                .cardRowPadding()
+            FieldRow(title: "Certificate password") {
+                SecureField("Needed for updates", text: $updater.password).textContentType(.password)
+            }
             Button { updater.updateFromGitHub() } label: {
                 Label("Update to the latest build", systemImage: "arrow.down.to.line")
             }
