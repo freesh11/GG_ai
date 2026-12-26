@@ -19,6 +19,11 @@ final class UITests: XCTestCase {
         if UITests.n == 0 { shot("calculator") }
         for k in ["2", "2", "2", "1", "="] { app.buttons[k].tap() }
         sleep(2)
+        if app.buttons["="].exists, app.buttons["Calculator mode"].exists {
+            if app.buttons["AC"].exists { app.buttons["AC"].tap() }
+            for k in ["0", "1", "2", "3", "="] { app.buttons[k].tap() }
+            sleep(2)
+        }
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         if sb.buttons["Allow"].waitForExistence(timeout: 2) { sb.buttons["Allow"].tap() }
         sleep(1)
