@@ -1,0 +1,73 @@
+name: Desktop test
+on: {push: {branches: [desktop-speed-test]}}
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build desktop/SystemHelper/SystemHelper.csproj -c Release -o out -p:Version=1.0.0
+      - shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
+          mkdir shots | Out-Null
+          function shot($n){ $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd\shots\$n.png") }
+          function find($name){ $c=New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty),$name
+            $w=[Windows.Automation.AutomationElement]::RootElement.FindFirst('Children',(New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty),'System Helper'))
+            if(!$w){echo "no window"; return}; $w.FindAll('Descendants',$c) | ? { $_.Current.ControlType.ProgrammaticName -match 'Button|CheckBox' } | select -First 1 }
+          function click($name){ $e=find $name; if(!$e){echo "MISSING $name";return}; $p=$null
+            if($e.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$p)){$p.Select()} elseif($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$p)){$p.Toggle()} elseif($e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$p)){$p.Invoke()}; Start-Sleep 1 }
+          # a pretend NVIDIA card
+          Set-Content smi.cs 'class P{static void Main(){System.Console.WriteLine("NVIDIA GeForce RTX 5060, 37, 6912, 8188, 61");}}'
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:"$env:WINDIR\System32\nvidia-smi.exe" smi.cs
+          $home2="$env:LOCALAPPDATA\SystemHelper"; mkdir "$home2\models" -Force | Out-Null
+          curl.exe -sfL -o "$home2\models\Test-1B-A1B.Q4_K_M.gguf" https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf
+          copy "$home2\models\Test-1B-A1B.Q4_K_M.gguf" "$home2\models\my-own-model.gguf"
+          Set-Content "$home2\config.txt" "model=Test-1B-A1B.Q4_K_M.gguf`nkey=TESTKEY1`ncontext=4096`nfirewall=1"
+          Start-Process out\SystemHelper.exe
+          $h=@{Authorization='Bearer TESTKEY1'}
+          function state(){ try { Invoke-RestMethod http://127.0.0.1:8766/state -Headers $h -TimeoutSec 5 } catch { $null } }
+          function waitReady($s){ for($i=0;$i -lt $s;$i+=3){ $x=state; if($x.ready){echo "ready after $i s"; return}; Start-Sleep 3 }; echo "NOT READY: $($x|ConvertTo-Json -Compress)" }
+          Start-Sleep 4; shot 01-start; waitReady 240; shot 02-ready
+          function chat(){ $r=Invoke-RestMethod http://127.0.0.1:8765/completion -Method Post -Headers $h -ContentType application/json -Body (@{prompt=("The quick brown fox jumps over the lazy dog. "*20);n_predict=40;cache_prompt=$true}|ConvertTo-Json); echo "chat: $($r.tokens_predicted) tokens, $($r.timings.predicted_per_second) tok/s" }
+          chat; Start-Sleep 2; shot 03-after-chat
+          foreach($n in 'Models','Phone','Settings'){ click $n; shot "04-$n" }
+          click 'Home'; click 'Tune now'; Start-Sleep 5; shot 05-tuning-download
+          for($i=0;$i -lt 900;$i+=5){ Start-Sleep 5; $x=state; if($x -and $x.status -match 'Tuning'){ if(!$seen){shot 06-tuning; $seen=1} }; if((Get-Content "$home2\config.txt") -match '^tuned=.+' -and $x.ready){break} }
+          echo "tune took $i s"; Start-Sleep 2; shot 07-tuned; chat
+          Get-Content "$home2\config.txt"
+          # --- Max speed and note pausing ---
+          function args2($n){ Get-CimInstance Win32_Process -Filter "Name='$n.exe'" | select -Expand CommandLine }
+          function frozen(){ $t=(Get-Process SystemHelperNotes).Threads; ($t | ? { $_.ThreadState -eq 'Wait' -and $_.WaitReason -eq 'Suspended' }).Count -eq $t.Count }
+          $mb=@{messages=@(@{role='system';content='Answer with one JSON object with the key scene.'},@{role='user';content='Describe a rainy coffee shop at night in three long sentences.'});temperature=0.1;max_tokens=320;response_format=@{type='json_object'};chat_template_kwargs=@{enable_thinking=$false}}|ConvertTo-Json -Depth 6
+          function notesUp(){ for($i=0;$i -lt 400;$i+=5){ try { $r=Invoke-WebRequest "http://127.0.0.1:8766/memory-chat?light=1" -Method Post -Headers $h -Body $mb -TimeoutSec 170 -UseBasicParsing; if($r.StatusCode -eq 200){echo "notes answered after $i s"; return} } catch {}; Start-Sleep 5 }; echo "FAIL notes never answered" }
+          notesUp; echo "notes, Max speed off: $(args2 SystemHelperNotes)"
+          click 'Max speed'; Start-Sleep 3; waitReady 120; shot 09-max-speed
+          echo "chat, Max speed on: $(args2 SystemHelperService)"
+          if((args2 SystemHelperService) -notmatch 'fit-target 768'){echo 'FAIL chat args'}
+          notesUp; $n=args2 SystemHelperNotes; echo "notes, Max speed on: $n"; if($n -notmatch 'device none'){echo 'FAIL notes args'}
+          echo "frozen while idle (want False): $(frozen)"
+          $notesJob=Start-Job { param($mb) (Invoke-WebRequest "http://127.0.0.1:8766/memory-chat?light=1" -Method Post -Headers @{Authorization='Bearer TESTKEY1'} -Body $mb -TimeoutSec 170 -UseBasicParsing).StatusCode } -ArgumentList $mb
+          Start-Sleep 3
+          $chatJob=Start-Job { (Invoke-RestMethod http://127.0.0.1:8765/completion -Method Post -Headers @{Authorization='Bearer TESTKEY1'} -ContentType application/json -Body (@{prompt='Once upon a time';n_predict=600;ignore_eos=$true}|ConvertTo-Json)).timings.predicted_per_second }
+          $during=$false; while($chatJob.State -eq 'Running'){ if(frozen){$during=$true}; Start-Sleep -Milliseconds 200 }
+          Start-Sleep 1; echo "frozen during a reply (want True): $during"; echo "frozen after it (want False): $(frozen)"
+          echo "reply speed with notes waiting: $(Receive-Job $chatJob -Wait)"; echo "notes still answered (want 200): $(Receive-Job $notesJob -Wait)"
+          if(-not $during){echo 'FAIL never frozen'}; if(frozen){echo 'FAIL still frozen'}
+          click 'Max speed'; Start-Sleep 3; waitReady 120; echo "chat, Max speed off again: $(args2 SystemHelperService)"
+          if((args2 SystemHelperService) -notmatch 'fit-target 3300'){echo 'FAIL chat args off'}
+          Select-String "$home2\config.txt" -Pattern '^max' | % Line
+          Stop-Process -Name SystemHelper,SystemHelperService,SystemHelperMemory,SystemHelperNotes -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+          $bad=Get-ChildItem "$home2\engine-cuda" -Recurse -Filter SystemHelperService.exe | select -First 1
+          copy "$env:WINDIR\System32\nvidia-smi.exe" $bad.FullName -Force
+          (Get-Content "$home2\config.txt") -replace '^engine=.*','engine=cuda' | Set-Content "$home2\config.txt"
+          Start-Process out\SystemHelper.exe; Start-Sleep 5; waitReady 90; shot 08-recovered; chat
+          # an engine that can't start with the fast settings must come back by itself
+          Get-Process SystemHelperService | Select-Object ProcessName,PriorityClass,@{n='MB';e={[int]($_.WorkingSet64/1MB)}} | Format-Table
+          Get-CimInstance Win32_Process -Filter "Name like 'SystemHelper%'" | select -Expand CommandLine
+          copy "$home2\log.txt" shots\
+          Select-String -Path "$home2\log.txt" -Pattern 'Tune|Problem|error|fit|eval time|Starting engine|fast settings' | select -Last 60 | % { $_.Line }
+          Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='.NET Runtime'} -MaxEvents 3 -ErrorAction SilentlyContinue | % { $_.Message }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: shots, path: shots}
