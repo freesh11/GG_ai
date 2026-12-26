@@ -92,15 +92,20 @@ struct PromptBuilder {
             .replacingOccurrences(of: "{{char_persona}}", with: orNone(traits))
             .replacingOccurrences(of: "{{world_context}}", with: orNone(world.filter { !$0.isEmpty }.joined(separator: "\n")))
             .replacingOccurrences(of: "{{long_term_memory}}", with: orNone(memory))
-        if preset.systemPrompt == StylePreset.gemmaPrompt {
-            let p = Personality(card: card, opening: opening, pronouns: charPronouns)
-            sys = sys.replacingOccurrences(of: "{{personality}}", with: p.text)
-                .replacingOccurrences(of: "{{samples}}", with: p.samples.joined(separator: "\n\n"))
+        let gemma = preset.systemPrompt == StylePreset.gemmaPrompt
+        if gemma {
+            let scenario = world.filter { !$0.isEmpty && !$0.hasPrefix("{{user}}: ") }.joined(separator: "\n")
+            for (slot, value) in [("{{description}}", orNone(card.description)), ("{{personality}}", orNone(card.personality)),
+                                  ("{{scenario}}", orNone(scenario)), ("{{persona}}", orNone(persona.description)),
+                                  ("{{summary}}", orNone(summary)), ("{{saved_facts}}", facts),
+                                  ("{{content_settings}}", nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff)] {
+                sys = sys.replacingOccurrences(of: slot, with: value)
+            }
         }
         let cardSys = card.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cardSys.isEmpty { sys += "\n\n" + cardSys.replacingOccurrences(of: "{{original}}", with: "") }
-        // Kept from the app: the 18+ switch and adults-only rule.
-        return macros(sys + "\n\n" + (nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff))
+        // Kept from the app: the 18+ switch and adults-only rule (Gemma's prompt has its own slot for it).
+        return macros(gemma ? sys : sys + "\n\n" + (nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff))
     }
 
     /// The bracket lines at the top of the latest message (Qwen 35B layout).
@@ -126,15 +131,13 @@ struct PromptBuilder {
         var lines = [inner + "]", where_ + "]"]
         if !others.isEmpty { lines.append("[Others Present | " + others + " | " + PromptBuilder.othersNote + "]") }
         if !slowBurnNote.isEmpty { lines.append("[" + slowBurnNote.replacingOccurrences(of: "Slow burn: ", with: "Slow Burn | ") + "]") }
-        lines.append(turn + "]")
+        // Gemma's prompt has its own pacing and variety rules, which the This Turn note worked against.
+        if preset.systemPrompt != StylePreset.gemmaPrompt { lines.append(turn + "]") }
+        else if !memories.isEmpty { lines.append("[Might relate (already happened): " + memories.joined(separator: " / ") + "]") }
         let lore = activeLore(history: history, constant: false)
         if !lore.isEmpty { lines.append("[World Info | " + lore.joined(separator: " ") + "]") }
         for extra in [card.postHistoryInstructions, chatNote] where !extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             lines.append("[Note | " + extra + "]")
-        }
-        if preset.systemPrompt == StylePreset.gemmaPrompt { 
-            let p = Personality(card: card, opening: opening, pronouns: charPronouns)
-            lines.append("[Reply | {{char}} is " + (p.manner.first ?? "") + ". " + preset.authorsNote + "]")
         }
         return macros(lines.joined(separator: "\n"))
     }

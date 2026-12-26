@@ -78,13 +78,8 @@ enum EngineCheck {
                 Node(state: has(marker) ? .ok : .fail, name: name, detail: has(marker) ? detail : "missing from the prompt")
             }
             if preset.systemPrompt == StylePreset.gemmaPrompt {
-                nodes.append(part("Gemma prompt", "## How {{char}} replies",
-                                  "personality read from the card: " + Personality(card: card, opening: builder.opening, pronouns: builder.charPronouns).manner.map { String($0.prefix { $0 != ":" }) }.joined(separator: "; ")))
-                var rules = part("Plain text", "Plain text only", "no markdown, emoji or em-dashes")
-                rules.children.append(Node(state: .ok, name: "Repeat guard",
-                                           detail: guardNote.isEmpty ? "no repeats in recent replies" : "blocking this turn: " + guardNote))
-                rules.children.append(Node(state: .ok, name: "Momentum", detail: nudge ? "taking the initiative this turn" : "reacting, then moving the scene forward"))
-                nodes.append(rules)
+                nodes.append(part("Gemma prompt", "======= HOW A REPLY LOOKS", "character, scene and memory filled in"))
+                nodes.append(part("Other people", "======= OTHER PEOPLE IN THE SCENE"))
             } else if preset.systemPrompt == StylePreset.melodyPrompt {
                 // Melody1437's own structured roleplay prompt.
                 nodes.append(part("Melody prompt", "<character>", "character, world, memory and style"))
@@ -119,7 +114,7 @@ enum EngineCheck {
             var sceneTime = part("Scene & time", "[Scene & Time")
             sceneTime.children.append(Node(state: .ok, name: "Clock", detail: PromptBuilder.timeNote(history).replacingOccurrences(of: "Real time: ", with: "")))
             nodes.append(sceneTime)
-            nodes.append(part("This turn", "[This Turn"))
+            if preset.systemPrompt != StylePreset.gemmaPrompt { nodes.append(part("This turn", "[This Turn")) }
         } else {
             // The phone's own models: the shared blocks.
             nodes.append(Node(state: wired("BODY ENGINE") ? .ok : .fail, name: "Body engine", detail: "short version for phone models"))

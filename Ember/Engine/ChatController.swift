@@ -311,7 +311,6 @@ final class ChatController {
                     .filter { !$0.isEmpty }
 
                 let stream = settings.generation.streamText
-                let oneBlock = preset.systemPrompt == StylePreset.gemmaPrompt
                 let result = try await engine.generate(
                     messages: await builder.build(history: sent),
                     templateOverride: settings.generation.templateOverride,
@@ -323,8 +322,7 @@ final class ChatController {
                         guard let self else { return }
                         if self.status != nil { self.status = nil }
                         guard stream else { return }
-                        // Already cut the way the finished reply will be, so nothing appears and then vanishes.
-                        let shown = oneBlock ? TextUtil.oneBlock(TextUtil.stripThink(text)) : TextUtil.stripThink(text)
+                        let shown = TextUtil.stripThink(text)
                         if self.streamingText != shown { self.streamingText = shown }
                     }
                 }
@@ -352,9 +350,6 @@ final class ChatController {
                     reply = builder.tidy(reply)
                 } else {
                     reply = builder.clean(result.text, trim: trim)
-                }
-                if preset.systemPrompt == StylePreset.gemmaPrompt {
-                    reply = TextUtil.oneBlock(reply)
                 }
                 if preset.systemPrompt == StylePreset.gemmaPrompt && !interrupted { reply = TextUtil.dropSpokenQuestion(reply) }
                 if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
