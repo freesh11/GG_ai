@@ -1,0 +1,18 @@
+name: Bench probe
+on: {push: {branches: [desktop-speed-test]}}
+jobs:
+  p:
+    strategy: {fail-fast: false, matrix: {n: [1,2,3,4,5,6]}}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor).Name
+          curl.exe -sfL -o e.zip https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-win-vulkan-x64.zip; Expand-Archive e.zip e
+          curl.exe -sfL -o m.gguf https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf
+          $b=(Get-ChildItem e -Recurse -Filter llama-bench.exe)[0].FullName
+          foreach($x in '-p 1024 -n 64 -ctk q8_0 -ctv q8_0','-p 1024 -n 64','-p 0 -n 64 -ctk q8_0 -ctv q8_0','-p 1024 -n 0 -ctk q8_0 -ctv q8_0'){
+            $p=Start-Process $b -ArgumentList "-m m.gguf $x -t 2 -fitt 3300 -fitc 4096 -fa on -b 2048 -ub 1024 -r 2 -o json --prio 1" -Wait -PassThru -NoNewWindow -RedirectStandardOutput o.json -RedirectStandardError e.txt
+            "RESULT [$x] exit $('{0:X}' -f $p.ExitCode) bytes $((Get-Item o.json).Length) speeds $((Select-String o.json -Pattern avg_ts | % { $_.Line.Trim() }) -join ' ') $((Select-String e.txt -Pattern 'CPU backend').Line -replace '.*\\','')" }
+          exit 0
