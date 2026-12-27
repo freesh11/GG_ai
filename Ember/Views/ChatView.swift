@@ -9,6 +9,8 @@ struct ChatView: View {
 
     @State private var editingMessage: ChatMessage? = nil
     @State private var showNote = false
+    @State private var showMemory = false
+    @State private var feedbackSaved = false
     @State private var showEditor = false
     @State private var confirmReset = false
     @State private var shareItem: ShareItem? = nil
@@ -63,6 +65,9 @@ struct ChatView: View {
                                        onDelete: { delete(msg) },
                                        onRewind: { pendingRewind = msg },
                                        onRegenerateFromHere: { rewind(to: msg, regenerate: true) },
+                                       onRemember: { remember(msg) },
+                                       onBranch: { branch(from: msg) },
+                                       onFeedback: { thumbsDown(msg, reason: $0) },
                                        font: font)
                             .equatable()
                             // Your messages slide up; a finished reply just stays where it was being written.
@@ -173,6 +178,12 @@ struct ChatView: View {
                 store.updateChat(c)
             }
         }
+        .sheet(isPresented: $showMemory) {
+            MemoryView(chat: chat)
+        }
+        .alert("Feedback saved", isPresented: $feedbackSaved) {
+            Button("OK") {}
+        } message: { Text("Share it from Settings, under Chats.") }
         .sheet(isPresented: Binding(get: { controller.engineReport != nil },
                                     set: { if !$0 { controller.engineReport = nil } })) {
             EngineReportSheet(report: controller.engineReport ?? "")
@@ -184,12 +195,9 @@ struct ChatView: View {
             ShareSheet(items: [item.url]).presentationDetents([.medium, .large])
         }
         .confirmationDialog("Start a new chat with \(card.name)?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Clear this chat", role: .destructive) {
-                controller.stop()
-                store.resetChat(for: card)
-                following = true
-            }
-        }
+            Button("Clear this chat", role: .destructive) { reset(card, forget: false) }
+            Button("Clear and forget its memory", role: .destructive) { reset(card, forget: true) }
+        } message: { Text("Saved paths go with it. Key moments carry over unless you forget them.") }
         .confirmationDialog("Delete everything after this message?", isPresented: Binding(
             get: { pendingRewind != nil }, set: { if !$0 { pendingRewind = nil } }), titleVisibility: .visible, presenting: pendingRewind) { msg in
             Button("Delete messages", role: .destructive) { rewind(to: msg, regenerate: false) }
@@ -208,6 +216,38 @@ struct ChatView: View {
                     store.updateChat(c)
                 })) {
                 ForEach(store.settings.presets) { p in Text(p.name).tag(p.id) }
+            }
+            Picker("Pace", selection: Binding(
+                get: { chat.pace ?? "" },
+                set: { pace in
+                    guard var c = self.chat else { return }
+                    c.pace = pace.isEmpty ? nil : pace
+                    store.updateChat(c)
+                })) {
+                Text("Slow").tag("slow")
+                Text("Normal pace").tag("")
+                Text("Fast").tag("fast")
+            }
+            .pickerStyle(.menu)
+            Button {
+                Task {
+                    await MemoryKeeper.shared.warm(characterID)
+                    showMemory = true
+                }
+            } label: { Label("Memory", systemImage: "brain") }
+            if let paths = chat.branches, !paths.isEmpty {
+                Menu {
+                    ForEach(paths.reversed()) { path in
+                        Button(pathTitle(path)) { switchTo(path) }
+                    }
+                    Divider()
+                    Button("Delete saved paths", role: .destructive) {
+                        guard var c = self.chat else { return }
+                        c.branches = nil
+                        store.updateChat(c)
+                    }
+                } label: { Label("Saved paths", systemImage: "arrow.triangle.branch") }
+                .disabled(controller.isGenerating)
             }
             Button { showNote = true } label: { Label("Author's note", systemImage: "note.text") }
             Button { showEditor = true } label: { Label("Edit character", systemImage: "person.text.rectangle") }
@@ -247,6 +287,76 @@ struct ChatView: View {
         } else {
             controller.prewarm()
         }
+    }
+
+    private func reset(_ card: CharacterCard, forget: Bool) {
+        controller.stop()
+        store.resetChat(for: card)
+        if forget, let c = chat { MemoryKeeper.shared.edit(c) { $0 = ChatMemory() } }
+        following = true
+    }
+
+    private func remember(_ msg: ChatMessage) {
+        guard let c = chat, let card else { return }
+        let who = msg.role == .user ? persona : card.name
+        let text = "\(who): \(msg.text.count > 300 ? String(msg.text.prefix(300)) + "…" : msg.text)"
+        MemoryKeeper.shared.edit(c) { $0.moments = ($0.moments ?? []) + [.init(text: text, pinned: true)] }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    private func thumbsDown(_ msg: ChatMessage, reason: String) {
+        guard let c = chat, let card, let i = c.messages.firstIndex(where: { $0.id == msg.id }) else { return }
+        let yours = c.messages[..<i].last(where: { $0.role == .user })?.text ?? "(none)"
+        let style = store.settings.preset(c.presetID ?? card.presetID).name
+        store.addFeedback("""
+        \(Date().formatted(date: .abbreviated, time: .shortened)) · \(card.name) · \(style) · \(reason)
+        \(persona): \(yours)
+        \(card.name): \(msg.text)
+        """)
+        feedbackSaved = true
+    }
+
+    // MARK: Branches
+
+    private func snapshot(_ c: Chat) -> Branch {
+        let m = MemoryKeeper.shared.memory(for: c)
+        return Branch(messages: c.messages, summary: m.summary, facts: m.facts,
+                      summarizedCount: m.summarizedCount, people: m.people ?? [])
+    }
+
+    /// Keeps the whole chat as a saved path, then carries on from this message.
+    private func branch(from msg: ChatMessage) {
+        guard !controller.isGenerating, var c = chat, let i = c.messages.firstIndex(where: { $0.id == msg.id }) else { return }
+        c.branches = (c.branches ?? []) + [snapshot(c)]
+        c.messages.removeSubrange((i + 1)...)
+        let count = c.messages.count
+        MemoryKeeper.shared.edit(c) { m in
+            // A summary that already covers the dropped part would leak it into the new path; it's rewritten.
+            if m.summarizedCount > count { m.summary = ""; m.facts = MemoryFacts(); m.summarizedCount = 0 }
+            m.scene = nil; m.sceneAfter = nil; m.others = nil
+        }
+        store.updateChat(c)
+        controller.prewarm()
+    }
+
+    private func switchTo(_ path: Branch) {
+        guard !controller.isGenerating, var c = chat else { return }
+        var paths = (c.branches ?? []).filter { $0.id != path.id }
+        paths.append(snapshot(c))
+        c.branches = paths
+        c.messages = path.messages
+        MemoryKeeper.shared.edit(c) { m in
+            m.summary = path.summary; m.facts = path.facts; m.summarizedCount = path.summarizedCount
+            m.people = path.people
+            m.scene = nil; m.sceneAfter = nil; m.others = nil
+        }
+        store.updateChat(c)
+        controller.prewarm()
+    }
+
+    private func pathTitle(_ path: Branch) -> String {
+        let last = (path.messages.last?.text ?? "").replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "\n", with: " ")
+        return "\(path.messages.count) messages: \(last.prefix(40))"
     }
 
     private func shareChat(card: CharacterCard, chat: Chat) {
@@ -429,6 +539,9 @@ struct MessageRow: View, Equatable {
     var onDelete: () -> Void
     var onRewind: () -> Void = {}
     var onRegenerateFromHere: () -> Void = {}
+    var onRemember: () -> Void = {}
+    var onBranch: () -> Void = {}
+    var onFeedback: (String) -> Void = { _ in }
     var font: AppFont = .system
 
     /// What's shown. The actions always do the same thing for the same message, so they don't count as a change.
@@ -474,6 +587,11 @@ struct MessageRow: View, Equatable {
                             .accessibilityLabel("Version \(message.selected + 1) of \(message.swipes.count)")
                         swipeButton("chevron.right", "Next version") { onSwipe(1) }
                         swipeButton("arrow.clockwise", "Reroll", action: onReroll)
+                        Menu { feedbackButtons } label: {
+                            Image(systemName: "hand.thumbsdown").font(.subheadline.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Thumbs down")
                     }
                     .padding(.leading, -14) // lines the arrow up with the bubble
                 }
@@ -493,6 +611,12 @@ struct MessageRow: View, Equatable {
         .accessibilityLabel(label)
     }
 
+    @ViewBuilder private var feedbackButtons: some View {
+        ForEach(["Repeated ending", "Repeated itself", "Out of character", "Wrong person heard it", "Too long", "Too short", "Didn't fit the scene"], id: \.self) { reason in
+            Button(reason) { onFeedback(reason) }
+        }
+    }
+
     @ViewBuilder private var menu: some View {
         Button { UIPasteboard.general.string = displayText } label: { Label("Copy", systemImage: "doc.on.doc") }
         Button(action: onEdit) { Label("Edit", systemImage: "pencil") }
@@ -500,7 +624,12 @@ struct MessageRow: View, Equatable {
             Button(action: onReroll) { Label("Reroll", systemImage: "arrow.clockwise") }
             Button(action: onContinue) { Label("Continue this reply", systemImage: "text.append") }
         }
+        Button(action: onRemember) { Label("Remember this", systemImage: "pin") }
+        if message.role == .character {
+            Menu { feedbackButtons } label: { Label("Thumbs down", systemImage: "hand.thumbsdown") }
+        }
         if !isLast && !busy {
+            Button(action: onBranch) { Label("Branch from here", systemImage: "arrow.triangle.branch") }
             if message.role == .user {
                 Button(action: onRegenerateFromHere) { Label("Regenerate from here", systemImage: "arrow.uturn.backward.circle") }
             }

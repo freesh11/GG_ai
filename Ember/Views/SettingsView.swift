@@ -120,6 +120,10 @@ struct SettingsView: View {
                     Toggle("Keep characters true to their card", isOn: $store.settings.generation.characterAnchor).cardRowPadding()
                     CardDivider()
                     Toggle("Buzz when a reply arrives", isOn: $store.settings.generation.hapticOnReply).cardRowPadding()
+                    if store.feedbackCount >= 0 && FileManager.default.fileExists(atPath: store.feedbackURL.path) {
+                        CardDivider()
+                        ShareLink("Share reply feedback", item: store.feedbackURL).buttonStyle(CardRowButton())
+                    }
                 }
 
                 CardGroup(title: onComputer ? "Model · on your computer" : "Model", footer: onComputer

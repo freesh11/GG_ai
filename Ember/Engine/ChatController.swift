@@ -231,6 +231,7 @@ final class ChatController {
                                             chatNote: chat.authorsNote, kind: kind,
                                             anchorCharacter: settings.generation.characterAnchor)
                 builder.nsfw = settings.nsfw
+                builder.pace = chat.pace ?? ""
                 if StylePreset.isBig(preset.systemPrompt) {
                     // The greeting this chat actually started with: the full prompt judges {{char}} by it.
                     builder.opening = chat.messages.first(where: { $0.role == .character })?.text ?? card.firstMessage
@@ -263,7 +264,7 @@ final class ChatController {
                     let m = MemoryKeeper.shared.memory(for: chat)
                     mem = m
                     builder.summary = m.summary
-                    builder.facts = m.facts.text
+                    builder.facts = m.promptFacts
                     // Only a scene worked out after a message still in the chat (not one from a reply being redone).
                     if let after = m.sceneAfter, let scene = m.scene, history.contains(where: { $0.id == after }) {
                         builder.scene = scene
@@ -271,6 +272,7 @@ final class ChatController {
                         builder.bond = m.bond ?? ""
                         builder.others = m.others ?? ""
                     }
+                    builder.remember(m.people ?? [])
                     // Room for ~6,000 tokens of recent chat on top of the fixed parts (plus ~700 for recalled messages).
                     let fixed = await engine.countTokens(messages: await builder.build(history: []), addAssistant: true,
                                                          templateOverride: settings.generation.templateOverride, suffix: prefill) ?? 0
@@ -322,7 +324,7 @@ final class ChatController {
                         guard let self else { return }
                         if self.status != nil { self.status = nil }
                         guard stream else { return }
-                        let shown = TextUtil.stripThink(text)
+                        let shown = TextUtil.stripNotes(TextUtil.stripThink(text), streaming: true)
                         if self.streamingText != shown { self.streamingText = shown }
                     }
                 }
@@ -494,7 +496,7 @@ final class ChatController {
                     if builder.compact && settings.generation.memory {
                         let m = MemoryKeeper.shared.memory(for: chat)
                         builder.summary = m.summary
-                        builder.facts = m.facts.text
+                        builder.facts = m.promptFacts
                     }
                 } else {
                     sent = await fitHistory(chat.messages, builder: builder, prefill: "",

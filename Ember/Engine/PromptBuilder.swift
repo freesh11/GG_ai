@@ -19,6 +19,10 @@ struct PromptBuilder {
     var bond = ""
     /// Side characters present now, with their feelings and wants (from the tracker).
     var others = ""
+    /// Side characters met so far who aren't in `others`.
+    var people: [String] = []
+    /// "slow" or "fast" for this chat; "" is normal.
+    var pace = ""
     /// {{char}}'s opening message, shown as a voice sample (full Chai prompt only).
     var opening = ""
     var memories: [String] = []
@@ -130,6 +134,8 @@ struct PromptBuilder {
         if !memories.isEmpty { turn += " | Might relate (already happened): " + memories.joined(separator: " / ") }
         var lines = [inner + "]", where_ + "]"]
         if !others.isEmpty { lines.append("[Others Present | " + others + " | " + PromptBuilder.othersNote + "]") }
+        if !people.isEmpty { lines.append("[People | " + PromptBuilder.peopleNote + " " + people.joined(separator: " / ") + "]") }
+        if !paceNote.isEmpty { lines.append("[Pace | " + paceNote + "]") }
         if !slowBurnNote.isEmpty { lines.append("[" + slowBurnNote.replacingOccurrences(of: "Slow burn: ", with: "Slow Burn | ") + "]") }
         // Gemma's prompt has its own pacing and variety rules, which the This Turn note worked against.
         if preset.systemPrompt != StylePreset.gemmaPrompt { lines.append(turn + "]") }
@@ -376,6 +382,22 @@ struct PromptBuilder {
         return "Slow burn: {{char}} and {{user}} aren't together yet. If {{char}} feels attraction or arousal, they keep it to themselves the way their personality would: a smirk, a joke, a dare, changing the subject, a look held a second too long. They stay relaxed and sure of themselves, not nervous or stammering, unless their character is written as shy. No sexual moves or lewd talk yet, and if {{user}} moves fast {{char}} slows it down in their own way. Desire builds slowly over many replies."
     }
 
+    var paceNote: String {
+        switch pace {
+        case "slow": return "Slow pace: stay in this moment. {{char}} reacts and adds small things; no new events, time skips or big moves unless {{user}} makes them."
+        case "fast": return "Fast pace: {{char}} moves things forward boldly this reply: makes a move, changes something or brings in something new."
+        default: return ""
+        }
+    }
+
+    static let peopleNote = "People already in the story (not necessarily here now). Each only knows what they saw or heard."
+
+    /// Fills in what's remembered about side characters; the ones here now are already in `others`.
+    mutating func remember(_ all: [String]) {
+        let here = Set(others.split(separator: ";").map { Memory.personName(String($0)) })
+        people = all.filter { !here.contains(Memory.personName($0)) }
+    }
+
     /// Side characters act like people, not props: they speak up on their own with their own feelings.
     static let othersNote = "They're real people with their own personality, feelings and wants. When it fits, one of them speaks up on their own (no need for {{user}} to address them): interrupting, teasing, complaining, reacting to what just happened, with their emotion clear in how they talk. Keep it to a quick spoken line, not a description of them. Each sounds different from {{char}}, and {{char}} reacts to them."
 
@@ -401,7 +423,7 @@ struct PromptBuilder {
                       anchorCharacter ? characterAnchor : "", card.postHistoryInstructions, chatNote,
                       sceneFocus(history: history), PromptBuilder.giggleRest(history),
                       others.isEmpty ? "" : "Also here: " + others + ". " + PromptBuilder.othersNote, slowBurnNote,
-                      PromptBuilder.timeNote(history), PromptBuilder.arrivalNudge(history, names: [card.name, persona.name]),
+                      paceNote, PromptBuilder.timeNote(history), PromptBuilder.arrivalNudge(history, names: [card.name, persona.name]),
                       PromptBuilder.addressNudge(history, others: others, names: [card.name, persona.name]),
                       PromptBuilder.initiativeNudge(history),
                       PromptBuilder.repeatGuard(history), introAnchor(history), castReminder, preset.authorsNote]
@@ -444,6 +466,9 @@ struct PromptBuilder {
             if !bond.isEmpty { state += "\nWith {{user}}: " + bond }
             memoryParts.append(state)
         }
+        if !people.isEmpty {
+            memoryParts.append("======= PEOPLE =======\n" + PromptBuilder.peopleNote + "\n" + people.joined(separator: "\n"))
+        }
         if !scene.isEmpty {
             memoryParts.append("======= SCENE ENGINE: right now =======\n(keep every movement and touch consistent with this)\n" + scene)
         }
@@ -477,10 +502,13 @@ struct PromptBuilder {
 
     /// Cleans up a finished reply.
     /// Gemma drifts from *action* "speech" (bold, narration without asterisks, speech inside them), so put it back.
-    func tidy(_ text: String) -> String { preset.systemPrompt == StylePreset.gemmaPrompt ? TextUtil.roleplayFormat(text) : text }
+    func tidy(_ text: String) -> String {
+        let t = TextUtil.stripNotes(text)
+        return preset.systemPrompt == StylePreset.gemmaPrompt ? TextUtil.roleplayFormat(t) : t
+    }
 
     func clean(_ raw: String, trim: Bool) -> String {
-        var t = TextUtil.stripThink(raw)
+        var t = TextUtil.stripNotes(TextUtil.stripThink(raw))
         // Drop a leading "Name:" the model sometimes adds.
         for prefix in ["\(card.name):", "\(card.name) :"] where t.trimmingCharacters(in: .whitespaces).hasPrefix(prefix) {
             t = String(t.trimmingCharacters(in: .whitespaces).dropFirst(prefix.count))

@@ -46,7 +46,7 @@ enum EngineCheck {
         let memoryOn = settings.generation.memory
         if memoryOn {
             builder.summary = mem.summary
-            builder.facts = mem.facts.text
+            builder.facts = mem.promptFacts
             if let after = mem.sceneAfter, chat.messages.contains(where: { $0.id == after }) {
                 builder.scene = mem.scene ?? ""
                 builder.mood = mem.mood ?? ""

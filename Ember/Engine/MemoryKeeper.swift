@@ -21,10 +21,26 @@ final class MemoryKeeper {
     /// This chat's memory. A cleared or brand-new chat gets a fresh one.
     func memory(for chat: Chat) -> ChatMemory {
         var m = cache[chat.characterID] ?? load(chat.characterID)
-        if let first = m.firstMessageID, first != chat.messages.first?.id { m = ChatMemory() }
+        if let first = m.firstMessageID, first != chat.messages.first?.id { m = m.carriedOver() }
         m.summarizedCount = min(m.summarizedCount, chat.messages.count)
         cache[chat.characterID] = m
         return m
+    }
+
+    /// Applies a change to the newest copy, so the background pass and your own edits don't overwrite each other.
+    private func change(_ id: UUID, _ body: (inout ChatMemory) -> Void) {
+        var m = cache[id] ?? load(id)
+        body(&m)
+        save(m, id)
+    }
+
+    /// Your edits (memory screen, "Remember this", branches).
+    func edit(_ chat: Chat, _ body: (inout ChatMemory) -> Void) {
+        pause(chat.characterID)
+        var m = memory(for: chat)
+        m.firstMessageID = chat.messages.first?.id
+        body(&m)
+        save(m, chat.characterID)
     }
 
     /// Reads a chat's memory from disk in the background (long chats have a big file), ready for `memory(for:)`.
@@ -53,6 +69,8 @@ final class MemoryKeeper {
         let chat = store.chat(for: card)
         var mem = memory(for: chat)
         mem.firstMessageID = chat.messages.first?.id
+        change(card.id) { $0.firstMessageID = mem.firstMessageID }
+        let skip = [card.name, store.settings.persona.name]
 
         // 0. Computer mode: the PC's notes model writes down where everyone is now, before you reply.
         if store.settings.computer.enabled, let last = chat.messages.last, last.role == .character,
@@ -62,7 +80,11 @@ final class MemoryKeeper {
             mem.bond = t.bond ?? mem.bond
             if let o = t.others { mem.others = o.isEmpty ? nil : o }
             mem.sceneAfter = last.id
-            save(mem, card.id)
+            let met = (t.others ?? "").split(separator: ";").map(String.init)
+            change(card.id) {
+                $0.scene = mem.scene; $0.mood = mem.mood; $0.bond = mem.bond; $0.others = mem.others; $0.sceneAfter = mem.sceneAfter
+                if !met.isEmpty { $0.people = Memory.mergePeople($0.people ?? [], met, skip: skip) }
+            }
         }
 
         // 1. Meaning vectors for messages that don't have a current one, newest first, a few dozen per pass
@@ -79,16 +101,22 @@ final class MemoryKeeper {
         }
         let ids = Set(chat.messages.map { $0.id.uuidString })
         mem.vectors = mem.vectors.filter { ids.contains($0.key) }
-        save(mem, card.id)
+        change(card.id) { $0.vectors = mem.vectors }
+        mem = memory(for: chat)
 
         // 2. Every 15 new messages: fold them into the summary and facts.
         guard !cancel.isCancelled, chat.messages.count - mem.summarizedCount >= 15,
               let update = await summarize(chat, mem: mem, card: card, store: store, models: models, cancel: cancel),
               !cancel.isCancelled else { return }
-        mem.summary = update.0
-        mem.facts = update.1
-        mem.summarizedCount += update.2
-        save(mem, card.id)
+        change(card.id) {
+            // Edited or branched while it was being written: drop this one, the next reply redoes it.
+            guard $0.summary == mem.summary, $0.facts == mem.facts, $0.summarizedCount == mem.summarizedCount else { return }
+            $0.summary = update.summary
+            $0.facts = update.facts
+            $0.summarizedCount += update.count
+            $0.addMoments(update.moments)
+            $0.people = Memory.mergePeople($0.people ?? [], update.people, skip: skip)
+        }
         if running[card.id] === cancel { running[card.id] = nil }
     }
 
@@ -104,7 +132,7 @@ final class MemoryKeeper {
         - scene: 1 to 3 short present-tense sentences about right now: where they are and what it's like there (time of day, weather or light, other people around, if known); each person's position and posture and what they're on (bed, couch, floor, chair...); how they're positioned relative to each other and any physical contact (whose hands are where); clothing that has changed; anything in their hands. Only physical facts the messages establish.
         - mood: how \(char) feels right now, in words, including mixed feelings and how strong each is, and which way it's heading (e.g. "mostly annoyed, a little hurt underneath, starting to soften"). No numbers or percentages.
         - relationship: how \(char) feels about \(user) overall, exactly in this shape: "Trust: ..., Affection: ..., Attraction: ..., Tension: ..., Status: ..." with a few words each, including which way it's moving (e.g. "Trust: growing, more than she admits, Affection: clearly fond, Attraction: there but hidden, Tension: low, Status: friends"). Changes slowly, and attraction grows slowly from first meeting. Status is one of: strangers, acquaintances, friends, flirting, dating, partners. Only move it to dating or partners when the messages clearly make them a couple (they agree to date, a confession is accepted, they call each other partners); otherwise keep the previous status. No numbers.
-        - others: everyone else present in the scene right now besides \(char) and \(user) (people \(user) brought in count), separated by "; ", each as "Name (who they are): how they feel right now and what they want or are about to do" (e.g. "Mark (\(user)'s editor): frazzled and impatient, wants the article before Christmas, about to nag again"). Use their own personality from how they've acted. Write "none" if nobody else is there or everyone has left.
+        - others: everyone else present in the scene right now besides \(char) and \(user) (people \(user) brought in count), separated by "; ", each as "Name (who they are): how they feel right now and what they want or are about to do, heard: what they've heard or seen that matters, didn't hear: whispers or things that happened away from them" (commas inside one person, never semicolons) (e.g. "Mark (\(user)'s editor): frazzled and impatient, wants the article before Christmas, about to nag again"). Use their own personality from how they've acted. Write "none" if nobody else is there or everyone has left.
         Keep anything from the previous state the latest messages didn't change.
         """
         let about = String((card.personality.isEmpty ? card.description : card.personality).prefix(600))
@@ -125,8 +153,18 @@ final class MemoryKeeper {
         return Memory.parseTracker(text)
     }
 
+    private struct Update {
+        var summary: String, facts: MemoryFacts, count: Int, moments: [String], people: [String]
+    }
+
+    private func parse(_ text: String, count: Int) -> Update? {
+        guard let u = Memory.parseUpdate(text) else { return nil }
+        let extra = Memory.parseExtras(text)
+        return Update(summary: u.summary, facts: u.facts, count: count, moments: extra.moments, people: extra.people)
+    }
+
     private func summarize(_ chat: Chat, mem: ChatMemory, card: CharacterCard, store: DataStore, models: ModelManager,
-                           cancel: CancelToken) async -> (String, MemoryFacts, Int)? {
+                           cancel: CancelToken) async -> Update? {
         let settings = store.settings
         let user = settings.persona.name, char = card.name
 
@@ -149,7 +187,9 @@ final class MemoryKeeper {
         {"summary": "the whole story so far in 6-10 sentences, past tense: key events, places, names, promises", \
         "user": ["lasting facts about \(user): name, looks, likes, past"], \
         "relationship": ["how \(char) feels about \(user) and where they stand now: warmth, trust, tension, affection"], \
-        "plot": ["open story threads, plans and promises still to happen"]}
+        "plot": ["open story threads, plans and promises still to happen"], \
+        "moments": ["at most 2 turning points in the new messages worth remembering for good, or none"], \
+        "people": ["each side character besides \(char) and \(user), as \"Name (who they are): how they feel now, heard: ..., didn't hear: ...\""]}
         Keep facts that are still true, update ones that changed, drop ones that no longer apply. \
         Each fact is one short sentence; at most 8 per list.
         """
@@ -168,23 +208,22 @@ final class MemoryKeeper {
         // pass there makes your next reply wait and re-read the whole chat. Not ready yet → tried after the next reply.
         if settings.computer.enabled {
             guard let text = try? await ComputerControl.memoryChat(prompt, link: settings.computer),
-                  !cancel.isCancelled, let update = Memory.parseUpdate(text) else { return nil }
-            return (update.summary, update.facts, chunk.count)
+                  !cancel.isCancelled else { return nil }
+            return parse(text, count: chunk.count)
         }
         guard !cancel.isCancelled,
               let engine = try? await ChatController.activeEngine(store: store, models: models) else { return nil }
         var params = GenParams()
-        params.maxTokens = 500
+        params.maxTokens = 800
         params.temperature = 0.1
         params.stopStrings = ["<|im_end|>", "<|eot_id|>", "</s>", "<end_of_turn>"]
         guard let result = try? await engine.generate(
                 messages: prompt,
                 templateOverride: settings.generation.templateOverride, prefill: "{", params: params,
                 cancel: cancel, update: { _ in }),
-              result.reason != .cancelled, result.reason != .interrupted,
-              let update = Memory.parseUpdate("{" + result.text)
+              result.reason != .cancelled, result.reason != .interrupted
         else { return nil }
-        return (update.summary, update.facts, chunk.count)
+        return parse("{" + result.text, count: chunk.count)
     }
 
     // MARK: Files
