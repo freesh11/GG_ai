@@ -31,7 +31,7 @@ struct ChatView: View {
     var body: some View {
         Group {
             if let card, let chat {
-                content(card: card, chat: chat)
+                dialogs(content(card: card, chat: chat), card: card, chat: chat)
             } else if card != nil {
                 ProgressView()
             } else {
@@ -55,26 +55,7 @@ struct ChatView: View {
                         if controller.isGenerating && controller.streamingTargetID == msg.id {
                             StreamingRow(controller: controller, card: card) { if following { scrollDown(proxy, animated: false) } }
                         } else {
-                            MessageRow(message: msg, card: card, persona: persona,
-                                       isLast: msg.id == last,
-                                       busy: controller.isGenerating,
-                                       onSwipe: { swipe(msg, by: $0) },
-                                       onReroll: { controller.reroll() },
-                                       onContinue: { controller.continueLast() },
-                                       onEdit: { editingMessage = msg },
-                                       onDelete: { delete(msg) },
-                                       onRewind: { pendingRewind = msg },
-                                       onRegenerateFromHere: { rewind(to: msg, regenerate: true) },
-                                       onRemember: { remember(msg) },
-                                       onBranch: { branch(from: msg) },
-                                       onFeedback: { thumbsDown(msg, reason: $0) },
-                                       font: font)
-                            .equatable()
-                            // Your messages slide up; a finished reply just stays where it was being written.
-                            .transition(msg.role == .user
-                                        ? AnyTransition.asymmetric(insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity),
-                                                                   removal: AnyTransition.opacity)
-                                        : AnyTransition.identity)
+                            row(msg, card: card, isLast: msg.id == last)
                         }
                     }
                     if controller.isGenerating,
@@ -164,6 +145,10 @@ struct ChatView: View {
             .plainInBar()
             ToolbarItem(placement: .topBarTrailing) { chatMenu(card: card, chat: chat) }
         }
+    }
+
+    private func dialogs(_ view: some View, card: CharacterCard, chat: Chat) -> some View {
+        view
         .sheet(item: $editingMessage) { msg in
             EditMessageSheet(text: msg.text) { newText in
                 guard var c = self.chat, let i = c.messages.firstIndex(where: { $0.id == msg.id }) else { return }
@@ -202,6 +187,29 @@ struct ChatView: View {
             get: { pendingRewind != nil }, set: { if !$0 { pendingRewind = nil } }), titleVisibility: .visible, presenting: pendingRewind) { msg in
             Button("Delete messages", role: .destructive) { rewind(to: msg, regenerate: false) }
         }
+    }
+
+    private func row(_ msg: ChatMessage, card: CharacterCard, isLast: Bool) -> some View {
+        MessageRow(message: msg, card: card, persona: persona,
+                   isLast: isLast,
+                   busy: controller.isGenerating,
+                   onSwipe: { swipe(msg, by: $0) },
+                   onReroll: { controller.reroll() },
+                   onContinue: { controller.continueLast() },
+                   onEdit: { editingMessage = msg },
+                   onDelete: { delete(msg) },
+                   onRewind: { pendingRewind = msg },
+                   onRegenerateFromHere: { rewind(to: msg, regenerate: true) },
+                   onRemember: { remember(msg) },
+                   onBranch: { branch(from: msg) },
+                   onFeedback: { thumbsDown(msg, reason: $0) },
+                   font: font)
+        .equatable()
+        // Your messages slide up; a finished reply just stays where it was being written.
+        .transition(msg.role == .user
+                    ? AnyTransition.asymmetric(insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity),
+                                               removal: AnyTransition.opacity)
+                    : AnyTransition.identity)
     }
 
     // MARK: Pieces
