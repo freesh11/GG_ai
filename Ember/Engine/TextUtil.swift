@@ -61,7 +61,7 @@ enum TextUtil {
     /// Removes the app's private [bracketed] notes when the model copies them into a reply.
     /// `streaming` also hides a line that has only just opened a bracket, so a note never flashes up.
     static func stripNotes(_ text: String, streaming: Bool = false) -> String {
-        var t = text.replacingOccurrences(of: #"\[(?:(?:Inner State|Scene & Time|This Turn|Others Present|Slow Burn|World Info|Note) \||Might relate \()(?:[^\]]*\]|[^\n]*)[ \t]*\n?"#,
+        var t = text.replacingOccurrences(of: #"\[(?:(?:Inner State|Scene & Time|This Turn|Others Present|Slow Burn|World Info|People|Pace|Note) \||Might relate \()(?:[^\]]*\]|[^\n]*)[ \t]*\n?"#,
                                           with: "", options: .regularExpression)
         if streaming { t = t.replacingOccurrences(of: #"(?<![^\n])\[[^\]\n]{0,30}$"#, with: "", options: .regularExpression) }
         return t == text ? text : t.trimmingCharacters(in: .whitespacesAndNewlines)

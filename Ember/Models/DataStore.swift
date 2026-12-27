@@ -186,11 +186,26 @@ final class DataStore {
     func resetChat(for card: CharacterCard) {
         let keepPreset = chats[card.id]?.presetID ?? card.presetID
         let keepNote = chats[card.id]?.authorsNote ?? ""
+        let keepPace = chats[card.id]?.pace
         chats[card.id] = nil
         var c = chat(for: card)
         c.presetID = keepPreset
         c.authorsNote = keepNote
+        c.pace = keepPace
         updateChat(c)
+    }
+
+    // MARK: Reply feedback
+
+    /// Thumbed-down replies, as readable text to share when the prompt needs fixing.
+    var feedbackURL: URL { root.appendingPathComponent("Reply feedback.txt") }
+    private(set) var feedbackCount = 0
+
+    func addFeedback(_ entry: String) {
+        var all = (try? Data(contentsOf: feedbackURL)) ?? Data()
+        all.append(Data((entry + "\n\n----\n\n").utf8))
+        try? all.write(to: feedbackURL, options: .atomic)
+        feedbackCount += 1
     }
 
     func lastActivity(_ id: UUID) -> Date { chats[id]?.updatedAt ?? character(id)?.createdAt ?? .distantPast }

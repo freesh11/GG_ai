@@ -26,6 +26,10 @@ struct ChatMemory: Codable {
     var summarizedCount = 0
     /// First message of the chat this memory belongs to; a new chat starts a fresh memory.
     var firstMessageID: UUID?
+    /// Key moments saved for good: they outlast "New chat". Optional so older memory still loads.
+    var moments: [Moment]?
+    /// Side characters met so far, "Name (who): feelings; heard…", kept after they leave.
+    var people: [String]?
     /// Message ID → vector of the text it had when embedded.
     var vectors: [String: StoredVector] = [:]
     /// Where everyone is right now (place, positions, what they're on, contact, clothing), as of `sceneAfter`.
@@ -37,6 +41,42 @@ struct ChatMemory: Codable {
     var bond: String?
     /// Side characters present right now, each with how they feel and what they want (tracked with the scene).
     var others: String?
+
+    struct Moment: Codable, Identifiable, Hashable {
+        var id = UUID()
+        var text: String
+        var pinned = false
+    }
+
+    /// What a new chat starts with: only the saved moments.
+    func carriedOver() -> ChatMemory { ChatMemory(moments: moments) }
+
+    /// Facts plus the saved moments (all pinned ones and the newest few others), for the prompt.
+    var promptFacts: String {
+        let all = moments ?? []
+        let recent = Set(all.filter { !$0.pinned }.suffix(8).map(\.id))
+        let lines = all.filter { $0.pinned || recent.contains($0.id) }.map { "- " + $0.text }
+        return [facts.text, lines.isEmpty ? "" : "Key moments (already happened; remember them, bring one up only when it fits):\n" + lines.joined(separator: "\n")]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// Adds new key moments, skipping repeats. Keeps every pinned one and the newest 30 others.
+    mutating func addMoments(_ new: [String]) {
+        var all = moments ?? []
+        func key(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        var seen = Set(all.map { key($0.text) })
+        for t in new {
+            let text = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key(text).isEmpty && seen.insert(key(text)).inserted { all.append(Moment(text: String(text.prefix(300)))) }
+        }
+        var extra = all.filter { !$0.pinned }.count - 30
+        all.removeAll { m in
+            guard extra > 0, !m.pinned else { return false }
+            extra -= 1
+            return true
+        }
+        moments = all
+    }
 
     struct StoredVector: Codable {
         var hash: UInt64
@@ -125,12 +165,39 @@ enum Memory {
         else { return nil }
         func field(_ k: String) -> String? {
             guard let v = (obj[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
-            return String(v.prefix(500))
+            return String(v.prefix(k == "others" ? 900 : 500))
         }
         guard let scene = field("scene") else { return nil }
         var others = field("others")
         if let o = others, o.lowercased().trimmingCharacters(in: .punctuationCharacters).hasPrefix("none") { others = "" }
         return (scene, field("mood"), field("relationship"), others)
+    }
+
+    static func personName(_ entry: String) -> String {
+        String(entry.prefix { $0 != "(" && $0 != ":" }).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Newer entries replace the same person's older one; the 8 most recently seen are kept.
+    /// `skip`: {{char}} and {{user}}, who aren't side characters.
+    static func mergePeople(_ old: [String], _ new: [String], skip: [String] = []) -> [String] {
+        var out = old
+        for raw in new {
+            let entry = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+            let name = personName(entry)
+            guard entry.contains(":"), !name.isEmpty, name.count <= 30, !skip.contains(where: { $0.lowercased() == name }) else { continue }
+            out.removeAll { personName($0) == name }
+            out.append(entry)
+        }
+        return Array(out.suffix(8))
+    }
+
+    /// The new key moments and side characters in the background pass's answer.
+    static func parseExtras(_ text: String) -> (moments: [String], people: [String]) {
+        guard let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close,
+              let obj = try? JSONSerialization.jsonObject(with: Data(text[open...close].utf8)) as? [String: Any]
+        else { return ([], []) }
+        func list(_ k: String) -> [String] { (obj[k] as? [Any])?.compactMap { $0 as? String } ?? [] }
+        return (Array(list("moments").prefix(2)), list("people"))
     }
 
     /// Most tokens the whole prompt may use: about 6,000 of recent chat on top of the fixed parts

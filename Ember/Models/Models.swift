@@ -97,6 +97,10 @@ struct Chat: Codable {
     var presetID: UUID? = nil
     var authorsNote: String = ""
     var updatedAt = Date()
+    /// "slow" or "fast"; nil is normal.
+    var pace: String? = nil
+    /// Other paths saved by "Branch from here".
+    var branches: [Branch]? = nil
 
     init(characterID: UUID) { self.characterID = characterID }
 
@@ -107,7 +111,20 @@ struct Chat: Codable {
         presetID = try c.decodeIfPresent(UUID.self, forKey: .presetID)
         authorsNote = try c.decodeIfPresent(String.self, forKey: .authorsNote) ?? ""
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        pace = try c.decodeIfPresent(String.self, forKey: .pace)
+        branches = try c.decodeIfPresent([Branch].self, forKey: .branches)
     }
+}
+
+/// A saved path through a chat, with the story memory that went with it.
+struct Branch: Codable, Identifiable {
+    var id = UUID()
+    var messages: [ChatMessage]
+    var summary = ""
+    var facts = MemoryFacts()
+    var summarizedCount = 0
+    var people: [String] = []
+    var date = Date()
 }
 
 /// A reply style: Chai-style short texting, Janitor-style long roleplay, or your own.
