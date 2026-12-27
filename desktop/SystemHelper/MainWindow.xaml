@@ -114,6 +114,7 @@
       <StackPanel>
         <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="Home" IsChecked="True" Checked="Navigate"/>
         <RadioButton x:Name="NavModels" Style="{StaticResource Nav}" Tag="&#xE950;" Content="Models" Checked="Navigate"/>
+        <RadioButton x:Name="NavWriter" Style="{StaticResource Nav}" Tag="&#xE70F;" Content="Prompt writer" Checked="Navigate"/>
         <RadioButton x:Name="NavPhone" Style="{StaticResource Nav}" Tag="&#xE8EA;" Content="Phone" Checked="Navigate"/>
         <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="&#xE713;" Content="Settings" Checked="Navigate"/>
       </StackPanel>
@@ -182,6 +183,32 @@
               <Button Style="{StaticResource Primary}" Content="Add a .gguf" Click="AddOwn" Margin="0"/></StackPanel>
             <TextBlock Style="{StaticResource H1}" Text="Models"/></DockPanel>
           <StackPanel x:Name="ModelList"/>
+        </StackPanel>
+
+        <StackPanel x:Name="PageWriter" Visibility="Collapsed">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Content="New chat" Click="NewChat" VerticalAlignment="Top" Margin="0"/>
+            <TextBlock Style="{StaticResource H1}" Text="Prompt writer"/>
+          </DockPanel>
+          <Border x:Name="WriterModelCard" Style="{StaticResource CardBox}"><DockPanel>
+            <Button x:Name="WriterModelButton" DockPanel.Dock="Right" Style="{StaticResource Plain}" Click="UseWriterModel" VerticalAlignment="Center" Margin="16,0,0,0"/>
+            <StackPanel><TextBlock Style="{StaticResource H2}" Text="Best with standard Gemma 4 26B"/>
+              <TextBlock Style="{StaticResource Small}" Margin="0,4,0,0" Text="Your phone uses whichever model is loaded, so switch back on Models before roleplay."/></StackPanel>
+          </DockPanel></Border>
+          <StackPanel x:Name="Chat"/>
+          <Border Style="{StaticResource CardBox}"><StackPanel>
+            <TextBox x:Name="Request" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84" MaxHeight="220" VerticalScrollBarVisibility="Auto"
+                     Background="#0B0B0F" Foreground="#F2F2F5" CaretBrush="#F2F2F5" BorderBrush="{StaticResource Line}" Padding="10,8"
+                     PreviewKeyDown="RequestKey" AutomationProperties.Name="What do you want written or researched?"/>
+            <TextBlock x:Name="WriterStatus" Style="{StaticResource Small}" Margin="0,8,0,0" Text="Say what you want written or researched. Ctrl+Enter sends."/>
+            <DockPanel Margin="0,12,0,0">
+              <Button x:Name="SendButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Send" Click="Send" Margin="0"/>
+              <Button x:Name="StopButton" DockPanel.Dock="Right" Style="{StaticResource Plain}" Content="Stop" Click="StopWriting" Visibility="Collapsed" Margin="0"/>
+              <CheckBox x:Name="SearchWeb" Style="{StaticResource Switch}" VerticalAlignment="Center" AutomationProperties.Name="Search the web"/>
+              <TextBlock Text="Search the web" VerticalAlignment="Center" Margin="10,0,0,0"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Small}" Margin="0,8,0,0" Text="With the web on, it can search and read public pages. It can't sign in, fill in forms, download files, or reach this PC or your home network."/>
+          </StackPanel></Border>
         </StackPanel>
 
         <StackPanel x:Name="PagePhone" Visibility="Collapsed">

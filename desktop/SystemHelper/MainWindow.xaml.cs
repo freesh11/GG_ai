@@ -4,9 +4,12 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -81,10 +84,12 @@ namespace SystemHelper
             if (PageSettings == null) return; // still loading the window
             PageHome.Visibility = NavHome.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageModels.Visibility = NavModels.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            PageWriter.Visibility = NavWriter.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PagePhone.Visibility = NavPhone.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageSettings.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             Scroller.ScrollToTop();
             if (NavModels.IsChecked == true) FillModels();
+            if (NavWriter.IsChecked == true) Refresh();
         }
 
         // MARK: Live state
@@ -122,6 +127,13 @@ namespace SystemHelper
             MaxSpeed.IsEnabled = !helper.Tuning && helper.Cfg.Gpu;
             MaxText.Text = "Gives your chat model the whole graphics card. The scene and mood notes then run on the processor, so they can miss a reply when you answer very quickly."
                 + (helper.Cfg.MaxNote != "" ? " Measured: " + helper.Cfg.MaxNote + "." : "");
+
+            bool standard = Helper.Base(Path.GetFileName(helper.Cfg.Model)) == Helper.Base(Helper.WriterModel);
+            WriterModelCard.Visibility = standard ? Visibility.Collapsed : Visibility.Visible;
+            WriterModelButton.Content = File.Exists(Path.Combine(Helper.ModelsFolder, Helper.WriterModel)) ? "Use it" : "Download (19.3 GB)";
+            WriterModelButton.IsEnabled = !helper.Tuning && !downloading && writing == null;
+            SendButton.IsEnabled = writing == null && helper.IsReady && !helper.Tuning;
+            if (writing != null) WriterStatus.Text = $"{doing} {(DateTime.Now - started).TotalSeconds:0} s";
 
             AddressText.Text = helper.Address;
             WebText.Text = "http://" + helper.Address.Split(':')[0] + ":" + Helper.FinderPort;
@@ -211,6 +223,90 @@ namespace SystemHelper
         }
 
         void OpenFolder(object sender, RoutedEventArgs e) => Process.Start("explorer.exe", "\"" + Helper.ModelsFolder + "\"");
+
+        // MARK: Prompt writer
+
+        Writer writer;
+        CancellationTokenSource writing;
+        DateTime started;
+        string doing = "";
+
+        async void UseWriterModel(object sender, RoutedEventArgs e) => await helper.UseHere(Helper.WriterModel);
+
+        void RequestKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.Control) return;
+            e.Handled = true;
+            if (SendButton.IsEnabled) Send(sender, e);
+        }
+
+        async void Send(object sender, RoutedEventArgs e)
+        {
+            string request = Request.Text.Trim();
+            if (request == "" || writing != null) return;
+            if (writer == null) writer = new Writer(helper);
+            var cts = writing = new CancellationTokenSource();
+            helper.Writing = true;
+            started = DateTime.Now;
+            doing = "Thinking…";
+            Request.Text = "";
+            StopButton.Visibility = Visibility.Visible;
+            SendButton.Visibility = Visibility.Collapsed;
+            var turn = new StackPanel();
+            turn.Children.Add(new TextBlock { Text = request, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold });
+            Chat.Children.Add(new Border { Style = (Style)FindResource("CardBox"), Child = turn });
+            Refresh();
+            try
+            {
+                string answer = await writer.Ask(request, SearchWeb.IsChecked == true, step =>
+                {
+                    doing = step.Length > 90 ? step.Substring(0, 90) + "…" : step;
+                    turn.Children.Add(new TextBlock { Text = step, Style = (Style)FindResource("Small"), Margin = new Thickness(0, 4, 0, 0) });
+                    Scroller.ScrollToEnd();
+                }, cts.Token);
+                turn.Children.Add(new TextBox
+                {
+                    Text = answer, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0),
+                    Background = Brushes.Transparent, Foreground = Foreground, Margin = new Thickness(0, 12, 0, 0),
+                });
+                // A written prompt comes in a code block: Copy takes just that.
+                var block = Regex.Match(answer, @"```[^\n]*\n(.*?)\n?```", RegexOptions.Singleline);
+                var copy = new Button { Content = "Copy", Style = (Style)FindResource("Plain"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0) };
+                copy.Click += (s, a) =>
+                {
+                    try { Clipboard.SetDataObject(block.Success ? block.Groups[1].Value : answer, true); copy.Content = "Copied"; }
+                    catch { } // another program holds the clipboard
+                };
+                turn.Children.Add(copy);
+                WriterStatus.Text = "Done. Ctrl+Enter sends.";
+            }
+            catch (Exception ex)
+            {
+                bool stopped = cts.IsCancellationRequested;
+                if (!stopped) Helper.Log("Writer: " + ex);
+                turn.Children.Add(new TextBlock { Text = stopped ? "Stopped." : ex.Message, Style = (Style)FindResource("Small"), Margin = new Thickness(0, 8, 0, 0) });
+                if (Request.Text == "") Request.Text = request; // so it isn't lost
+                WriterStatus.Text = "Ctrl+Enter sends.";
+            }
+            finally
+            {
+                writing = null;
+                helper.Writing = false;
+                StopButton.Visibility = Visibility.Collapsed;
+                SendButton.Visibility = Visibility.Visible;
+                Refresh();
+            }
+            Scroller.ScrollToEnd();
+        }
+
+        void StopWriting(object sender, RoutedEventArgs e) => writing?.Cancel();
+
+        void NewChat(object sender, RoutedEventArgs e)
+        {
+            writing?.Cancel();
+            writer = null;
+            Chat.Children.Clear();
+        }
 
         // MARK: Buttons
 

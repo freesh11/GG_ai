@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: ['desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,6 +24,14 @@ jobs:
       - name: Build
         # The run number is the build number: System Helper compares it with version.txt to update itself.
         run: dotnet build desktop/SystemHelper/SystemHelper.csproj -c Release -o out -p:Version=1.0.${{ github.run_number }}
+
+      - name: Check the web safety limits
+        shell: pwsh
+        run: |
+          $p = Start-Process out/SystemHelper.exe -ArgumentList '--webcheck','webcheck.txt' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'the check hung' }
+          Get-Content webcheck.txt
+          exit $p.ExitCode
 
       - name: Version file
         shell: bash
@@ -43,6 +53,7 @@ jobs:
 
       # Its own release, because the phone build replaces "latest" every time.
       - name: Publish "desktop" release
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

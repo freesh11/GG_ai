@@ -30,6 +30,7 @@ namespace SystemHelper
         [STAThread]
         static void Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--webcheck") { Environment.Exit(WebCheck.Run(args[1])); return; }
             var show = new EventWaitHandle(false, EventResetMode.AutoReset, "SystemHelper.Show");
             int after = Array.IndexOf(args, "--after-update");
             if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out int oldPid))
@@ -162,7 +163,10 @@ namespace SystemHelper
         readonly HttpClient sideHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
 
         // The phone's model list (Ember/Models/ModelManager.swift); the phone also sends its pick with its link.
+        public const string WriterModel = "google_gemma-4-26B-A4B-it-Q5_K_M.gguf";
         public static readonly ModelInfo[] Catalog = {
+            new ModelInfo("Gemma 4 26B · standard", WriterModel,
+                "https://huggingface.co/bartowski/google_gemma-4-26B-A4B-it-GGUF/resolve/main/google_gemma-4-26B-A4B-it-Q5_K_M.gguf", "", 19.3, "For the Prompt writer and research."),
             new ModelInfo("Gemma 4 26B StyleTune V2 · uncensored", "gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf",
                 "https://huggingface.co/mradermacher/gemma-4-26b-a4b-heretic-styletune-v2-head-i1-GGUF/resolve/main/gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf", "", 19.6, "Fresh, less clichéd roleplay writing."),
             new ModelInfo("RPBizkit v2 · Gemma 4 26B", "RPBizkit-Gemma4-v2-26B-A4B.i1-Q5_K_M.gguf",
@@ -572,6 +576,8 @@ namespace SystemHelper
         /// The fast settings didn't start here; plain ones until another model is picked or Tune runs.
         bool safeMode;
         public volatile bool Tuning;
+        /// The Prompt writer is answering; tuning would cut it off.
+        public bool Writing;
         DateTime lastUse = DateTime.Now;
         /// The last reply, from the engine's own log: writing speed, reading speed and length.
         public double WriteSpeed, ReadSpeedLast;
@@ -597,7 +603,7 @@ namespace SystemHelper
         /// Tunes once per model, by itself, when nobody has touched the PC or chatted for 5 minutes.
         void TuneWhenIdle()
         {
-            if (Cfg.Tuned == TuneKey || Tuning || Updating || !IsReady || dlFile != "") return;
+            if (Cfg.Tuned == TuneKey || Tuning || Writing || Updating || !IsReady || dlFile != "") return;
             if (window.IsVisible || IdleTime() < TimeSpan.FromMinutes(5) || DateTime.Now - lastUse < TimeSpan.FromMinutes(5)) return;
             _ = TuneAsync();
         }

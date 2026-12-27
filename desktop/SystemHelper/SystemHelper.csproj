@@ -24,6 +24,7 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Xml.Linq" />
     <Reference Include="WindowsFormsIntegration" />
   </ItemGroup>
 </Project>
