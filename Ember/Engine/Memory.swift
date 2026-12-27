@@ -165,7 +165,7 @@ enum Memory {
         else { return nil }
         func field(_ k: String) -> String? {
             guard let v = (obj[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
-            return String(v.prefix(k == "others" ? 900 : 500))
+            return String(v.prefix(k == "others" ? 600 : 500))
         }
         guard let scene = field("scene") else { return nil }
         var others = field("others")

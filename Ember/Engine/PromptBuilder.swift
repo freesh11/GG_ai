@@ -393,9 +393,12 @@ struct PromptBuilder {
     static let peopleNote = "People already in the story (not necessarily here now). Each only knows what they saw or heard."
 
     /// Fills in what's remembered about side characters; the ones here now are already in `others`.
-    mutating func remember(_ all: [String]) {
+    /// Only those named lately, at most 3 and kept short: this is re-read every reply, so it has to stay small.
+    mutating func remember(_ all: [String], history: [ChatMessage]) {
         let here = Set(others.split(separator: ";").map { Memory.personName(String($0)) })
-        people = all.filter { !here.contains(Memory.personName($0)) }
+        let recent = history.suffix(6).map { $0.text.lowercased() }.joined(separator: "\n")
+        people = all.filter { !here.contains(Memory.personName($0)) && recent.contains(Memory.personName($0)) }
+            .suffix(3).map { String($0.prefix(160)) }
     }
 
     /// Side characters act like people, not props: they speak up on their own with their own feelings.

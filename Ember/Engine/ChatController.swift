@@ -272,7 +272,7 @@ final class ChatController {
                         builder.bond = m.bond ?? ""
                         builder.others = m.others ?? ""
                     }
-                    builder.remember(m.people ?? [])
+                    builder.remember(m.people ?? [], history: history)
                     // Room for ~6,000 tokens of recent chat on top of the fixed parts (plus ~700 for recalled messages).
                     let fixed = await engine.countTokens(messages: await builder.build(history: []), addAssistant: true,
                                                          templateOverride: settings.generation.templateOverride, suffix: prefill) ?? 0
