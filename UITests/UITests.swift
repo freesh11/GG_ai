@@ -100,8 +100,7 @@ final class UITests: XCTestCase {
         let f = app.textFields["What happened"].exists ? app.textFields["What happened"] : app.textViews["What happened"]
         tap(f, "moment"); f.typeText("Alex promised to do the dishes"); shot("memory-moment"); tap(app.buttons["Save"], "save")
         tap(app.buttons["Chat options"], "options"); tap(app.buttons["Memory"], "Memory"); shot("memory-kept"); tap(app.buttons["Cancel"], "cancel")
-        app.swipeDown(); sleep(1)
-        app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'controller'")).firstMatch.press(forDuration: 1.2); sleep(1); shot("long-press")
+        app.staticTexts.matching(NSPredicate(format: "label == 'hey'")).allElementsBoundByIndex.last?.press(forDuration: 1.2); sleep(1); shot("long-press")
         if tap(app.buttons["Branch from here"], "branch") {
             shot("branched")
             tap(app.buttons["Chat options"], "options"); tap(app.buttons["Saved paths"], "paths"); shot("saved-paths")
