@@ -957,7 +957,7 @@ namespace SystemHelper
                         body = "{\"error\":\"Open System Helper on your PC, then search again.\"}";
                     }
                     else if (!authed) { code = 401; body = "{\"error\":\"Wrong key.\"}"; }
-                    else if (path.StartsWith("/web/")) (code, body) = Web(path, input);
+                    else if (path.StartsWith("/web/")) (code, body) = WebApi(path, input);
                     else if (path.StartsWith("/state")) body = StateJson();
                     else if (path.StartsWith("/update")) { ui.Post(async _ => await UpdateAsync(), null); body = "{}"; }
                     else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);

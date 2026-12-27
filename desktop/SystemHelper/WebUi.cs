@@ -70,7 +70,7 @@ namespace SystemHelper
             }
         }
 
-        (int, string) Web(string path, string input)
+        (int, string) WebApi(string path, string input)
         {
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             if (path == "/web/state")
