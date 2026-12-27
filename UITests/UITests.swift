@@ -92,6 +92,7 @@ final class UITests: XCTestCase {
 
     func test3bFeatures() {
         open("Riley")
+        tap(box, "box"); box.typeText("hey"); tap(app.buttons["Send"], "send"); sleep(8)
         tap(app.buttons["Thumbs down"], "thumbs"); shot("thumbs-menu"); tap(app.buttons["Repeated ending"], "reason"); shot("thumbs-saved"); tap(app.buttons["OK"], "ok")
         tap(app.buttons["Chat options"], "options"); shot("new-chat-menu")
         tap(app.buttons["Memory"], "Memory"); shot("memory-empty")
