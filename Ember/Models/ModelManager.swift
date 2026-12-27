@@ -89,6 +89,10 @@ final class ModelManager: NSObject {
               file: "gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf",
               url: "https://huggingface.co/mradermacher/gemma-4-26b-a4b-heretic-styletune-v2-head-i1-GGUF/resolve/main/gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf",
               sizeGB: 19.6, template: "", pcOnly: true),
+        .init(title: "RPBizkit v2 · Gemma 4 26B-A4B", note: "Computer only. A Gemma 4 roleplay merge to compare with StyleTune. Same speed and prompt.",
+              file: "RPBizkit-Gemma4-v2-26B-A4B.i1-Q5_K_M.gguf",
+              url: "https://huggingface.co/mradermacher/RPBizkit-Gemma4-v2-26B-A4B-i1-GGUF/resolve/main/RPBizkit-Gemma4-v2-26B-A4B.i1-Q5_K_M.gguf",
+              sizeGB: 19.1, template: "", pcOnly: true),
     ]
 
     /// A model's name to show: its title in the list above, or the file name.

@@ -165,6 +165,8 @@ namespace SystemHelper
         public static readonly ModelInfo[] Catalog = {
             new ModelInfo("Gemma 4 26B StyleTune V2 · uncensored", "gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf",
                 "https://huggingface.co/mradermacher/gemma-4-26b-a4b-heretic-styletune-v2-head-i1-GGUF/resolve/main/gemma-4-26b-a4b-heretic-styletune-v2-head.i1-Q5_K_M.gguf", "", 19.6, "Fresh, less clichéd roleplay writing."),
+            new ModelInfo("RPBizkit v2 · Gemma 4 26B", "RPBizkit-Gemma4-v2-26B-A4B.i1-Q5_K_M.gguf",
+                "https://huggingface.co/mradermacher/RPBizkit-Gemma4-v2-26B-A4B-i1-GGUF/resolve/main/RPBizkit-Gemma4-v2-26B-A4B.i1-Q5_K_M.gguf", "", 19.1, "Gemma 4 roleplay merge to compare with StyleTune."),
             new ModelInfo("Melody1437 35B", "Melody1437-35B-A3B-Q4_K_M.gguf",
                 "https://huggingface.co/ReadyArt/Melody1437-35B-A3B-GGUF/resolve/main/Melody1437-35B-A3B-Q4_K_M.gguf", "chatml", 21.7, "Retrained for roleplay. The most Chai-like."),
             new ModelInfo("Melody1437 35B · Q5 (smarter)", "Melody1437-35B-A3B-Q5_K_M-smart.gguf",
