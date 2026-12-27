@@ -90,6 +90,27 @@ final class UITests: XCTestCase {
         if !app.buttons["Discover"].exists { note("tab bar missing after chat") }
     }
 
+    func test3bFeatures() {
+        open("Riley")
+        tap(app.buttons["Thumbs down"], "thumbs"); shot("thumbs-menu"); tap(app.buttons["Repeated ending"], "reason"); shot("thumbs-saved"); tap(app.buttons["OK"], "ok")
+        tap(app.buttons["Chat options"], "options"); shot("new-chat-menu")
+        tap(app.buttons["Memory"], "Memory"); shot("memory-empty")
+        tap(app.buttons["Add a moment"], "add moment")
+        let f = app.textFields["What happened"].exists ? app.textFields["What happened"] : app.textViews["What happened"]
+        tap(f, "moment"); f.typeText("Alex promised to do the dishes"); shot("memory-moment"); tap(app.buttons["Save"], "save")
+        tap(app.buttons["Chat options"], "options"); tap(app.buttons["Memory"], "Memory"); shot("memory-kept"); tap(app.buttons["Cancel"], "cancel")
+        app.swipeDown(); sleep(1)
+        app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'controller'")).firstMatch.press(forDuration: 1.2); sleep(1); shot("long-press")
+        if tap(app.buttons["Branch from here"], "branch") {
+            shot("branched")
+            tap(app.buttons["Chat options"], "options"); tap(app.buttons["Saved paths"], "paths"); shot("saved-paths")
+            tap(app.buttons.containing(NSPredicate(format: "label CONTAINS 'messages:'")).firstMatch, "path"); shot("switched-back")
+        }
+        tap(app.navigationBars.buttons.firstMatch, "back"); tab("Settings")
+        var k = 0; while !(app.buttons["Share reply feedback"].exists && app.buttons["Share reply feedback"].isHittable) && k < 10 { app.swipeUp(velocity: .slow); k += 1 }
+        shot("share-feedback")
+    }
+
     var box: XCUIElement { app.textViews["Message"].exists ? app.textViews["Message"] : app.textFields["Message"] }
     func home() { XCUIDevice.shared.press(.home); sleep(2); app.activate(); sleep(1) }
 
