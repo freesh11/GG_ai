@@ -297,7 +297,7 @@ final class ChatController {
                 if StylePreset.isBig(preset.systemPrompt) { params.xtcProbability = 0.5 }
                 // The samplers the roleplay tunes' authors recommend.
                 let pcModel = (engine as? RemoteEngine)?.currentModel.lowercased() ?? ""
-                let tuned = pcModel.contains("styletune") || pcModel.contains("melody")
+                let tuned = pcModel.contains("styletune") || pcModel.contains("melody") || pcModel.contains("rpbizkit")
                 if pcModel.contains("styletune") { params.temperature = 1.0 }
                 if pcModel.contains("melody") { params.temperature = 0.8 }
                 params.topK = settings.generation.topK
@@ -309,6 +309,10 @@ final class ChatController {
                 params.dryMultiplier = settings.generation.dryMultiplier
                 params.dryBase = settings.generation.dryBase
                 params.dryAllowedLength = settings.generation.dryAllowedLength
+                // RPBizkit lists none of its own; these are its parent model's (Kitchoon V3.1).
+                if pcModel.contains("rpbizkit") {
+                    params.temperature = 0.85; params.minP = 0.05; params.repeatPenalty = 1; params.dryMultiplier = 0
+                }
                 params.stopStrings = (settings.generation.stopStrings.map(builder.macros) + builder.autoStops)
                     .filter { !$0.isEmpty }
 
