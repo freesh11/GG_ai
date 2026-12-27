@@ -42,11 +42,15 @@ pre{font:12px Consolas,ui-monospace,monospace;white-space:pre-wrap;overflow-wrap
 #login{max-width:420px;margin:12vh auto;padding:0 16px}
 #login input{width:100%;font:20px Consolas,ui-monospace,monospace;text-transform:uppercase;background:#0B0B0F;color:#F2F2F5;border:1px solid #26262F;border-radius:14px;padding:12px;margin:16px 0}
 #note{color:#F87171;margin-bottom:12px}
+textarea{width:100%;font:inherit;background:#0B0B0F;color:#F2F2F5;border:1px solid #26262F;border-radius:14px;padding:10px 12px;resize:vertical}
+textarea:focus-visible{outline:2px solid #F2F2F5}
+#chat .card{white-space:pre-wrap;overflow-wrap:anywhere}
+#chat pre{color:#F2F2F5;background:#0B0B0F;border-radius:12px;padding:12px;margin:8px 0}
 @media(max-width:680px){
  .app{display:block}
  nav{position:fixed;inset:auto 0 0 0;width:auto;height:auto;flex-direction:row;background:#15151C;border-top:1px solid #26262F;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:1}
  nav b,#side{display:none}
- nav button{flex:1;justify-content:center;padding:0}
+ nav button{flex:1;justify-content:center;padding:0;font-size:12px}
  main{padding:18px 12px calc(84px + env(safe-area-inset-bottom))}
  .three{gap:8px}.three .card{padding:12px}.big{font-size:20px}
  .card{padding:16px}
@@ -67,7 +71,9 @@ pre{font:12px Consolas,ui-monospace,monospace;white-space:pre-wrap;overflow-wrap
   <b>System Helper</b>
   <button data-page="home" aria-current="page">Home</button>
   <button data-page="models">Models</button>
+  <button data-page="writer">Writer</button>
   <button data-page="phone">Phone</button>
+  <button data-page="screen">Screen</button>
   <button data-page="settings">Settings</button>
   <div id="side"><span class="dot"></span><span></span></div>
 </nav>
@@ -99,6 +105,21 @@ pre{font:12px Consolas,ui-monospace,monospace;white-space:pre-wrap;overflow-wrap
     <p class="small">To add your own .gguf file, use System Helper on the PC.</p>
   </section>
 
+  <section id="writer" hidden>
+    <div class="row" style="margin-bottom:18px"><div><h1 style="margin:0">Prompt writer</h1></div><button id="newchat">New chat</button></div>
+    <div class="card row" id="writerModel"><div><h2>Best with standard Gemma 4 26B</h2><div class="small">Your phone uses whichever model is loaded, so switch back on Models before roleplay.</div></div><button id="writerUse"></button></div>
+    <div id="chat"></div>
+    <form class="card" id="ask">
+      <textarea id="request" rows="4" aria-label="What do you want written or researched?" placeholder="What do you want written or researched?"></textarea>
+      <div class="small" id="writerStatus" aria-live="polite"></div>
+      <div class="row" style="margin-top:12px;gap:10px">
+        <label class="row" style="flex:1;gap:10px"><input type="checkbox" class="switch" id="web">Search the web</label>
+        <button type="button" id="stop" hidden>Stop</button><button class="primary" id="send">Send</button>
+      </div>
+      <p class="small">With the web on, it can search and read public pages. It can't sign in, fill in forms, download files, or reach your PC or home network.</p>
+    </form>
+  </section>
+
   <section id="phone" hidden>
     <h1>Phone</h1>
     <div class="card">
@@ -106,6 +127,15 @@ pre{font:12px Consolas,ui-monospace,monospace;white-space:pre-wrap;overflow-wrap
       <p class="small">On the phone's Computer page, type these in. Both need to be on the same network.</p>
       <p class="small">Address</p><div class="mono" id="address"></div>
       <p class="small">Key</p><div class="mono" id="keyText"></div>
+    </div>
+  </section>
+
+  <section id="screen" hidden>
+    <h1>Screen</h1>
+    <div class="card">
+      <h2>Use your whole PC</h2>
+      <p class="small" id="screenText"></p>
+      <p style="margin-top:16px"><button class="primary" id="openScreen" hidden>Open screen</button></p>
     </div>
   </section>
 
@@ -121,7 +151,7 @@ pre{font:12px Consolas,ui-monospace,monospace;white-space:pre-wrap;overflow-wrap
 
 <script>
 const $ = id => document.getElementById(id);
-let key = localStorage.getItem("key") || "", state = null, timer, listShown = "";
+let key = localStorage.getItem("key") || "", state = null, timer, listShown = "", chatShown = "";
 
 async function call(path, body) {
   const r = await fetch(path, {
@@ -239,6 +269,35 @@ function show(s) {
     }));
   }
 
+  $("openScreen").hidden = !s.screen;
+  $("openScreen").onclick = () => open(`https://${location.hostname}:${s.screenPort}/`, "_blank", "noopener");
+  $("screenText").textContent = s.screen
+    ? "Sign in with the name and password shown on your PC, in System Helper under Screen. The first time, your browser warns about the certificate: choose Advanced, then continue."
+    : "Not set up yet. On your PC, open System Helper, go to Screen and press Set up.";
+  const w = s.writer;
+  $("writerModel").hidden = w.standard;
+  $("writerUse").textContent = w.downloaded ? "Use it" : "Download (19.3 GB)";
+  $("writerUse").disabled = s.tuning || !!down || w.busy;
+  $("writerUse").onclick = () => act("use", { file: w.model });
+  $("send").disabled = w.busy || !s.ready || s.tuning;
+  $("stop").hidden = !w.busy;
+  $("writerStatus").textContent = w.busy ? w.step : s.ready && !s.tuning ? "" : "Waiting for the model to be ready.";
+  const chat = JSON.stringify(w.chat);
+  if (chat !== chatShown) {
+    chatShown = chat;
+    $("chat").replaceChildren(...w.chat.map(m => {
+      const card = el("div", "card");
+      card.append(el("div", "small", m.you ? "You" : "Writer"));
+      // ``` blocks are the finished prompts: shown apart, with a Copy button.
+      m.text.split(/```[\w-]*\n?/).forEach((part, i) => {
+        if (!(i % 2)) return card.append(el("div", "", part.trim()));
+        const copy = el("button", "", "Copy");
+        copy.onclick = () => { copyText(part.trimEnd()); copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1200); };
+        card.append(el("pre", "", part.trimEnd()), copy);
+      });
+      return card;
+    }));
+  }
   $("address").textContent = s.address;
   $("keyText").textContent = s.key;
   $("autostart").checked = s.autoStart;
@@ -257,6 +316,22 @@ function go(page) {
   }
   scrollTo(0, 0);
 }
+// navigator.clipboard only works on https, and this page is plain http.
+function copyText(text) {
+  const t = el("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove();
+}
+$("ask").onsubmit = async e => {
+  e.preventDefault();
+  const request = $("request").value.trim();
+  if (!request || $("send").disabled) return;
+  $("send").disabled = true; note("");
+  try { await call("/web/do", { action: "ask", request, web: $("web").checked }); $("request").value = ""; }
+  catch (x) { if (x.message !== "key") note(x.message); }
+  refresh();
+};
+$("request").onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("ask").requestSubmit(); };
+$("stop").onclick = () => act("stop");
+$("newchat").onclick = () => act("newchat");
 for (const b of document.querySelectorAll("nav button")) b.onclick = () => go(b.dataset.page);
 $("restart").onclick = () => act("restart");
 $("cancel").onclick = () => act("cancel");

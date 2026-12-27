@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace SystemHelper
@@ -70,6 +72,47 @@ namespace SystemHelper
             }
         }
 
+        // The browser's prompt writer chat, apart from the window's. A request can take minutes, so it runs here and
+        // the page watches it through /web/state.
+        Writer webWriter;
+        CancellationTokenSource webAsk;
+        readonly List<object> webChat = new List<object>();
+        string webStep = "";
+
+        void Say(bool you, string text) { lock (webChat) webChat.Add(new { you, text }); }
+
+        bool Ask(string request, bool web)
+        {
+            lock (webChat)
+            {
+                if (request == "" || webAsk != null || !IsReady || Tuning) return false;
+                if (webWriter == null) webWriter = new Writer(this);
+                var cts = webAsk = new CancellationTokenSource();
+                var writer = webWriter;
+                webStep = "Thinking…";
+                Say(true, request);
+                _ = Task.Run(async () =>
+                {
+                    try { Say(false, await writer.Ask(request, web, step => webStep = step, cts.Token)); }
+                    catch (OperationCanceledException) { Say(false, "Stopped."); }
+                    catch (Exception ex) { Log("Writer: " + ex); Say(false, Describe(ex)); }
+                    finally { webAsk = null; }
+                });
+                return true;
+            }
+        }
+
+        object WriterState()
+        {
+            lock (webChat)
+                return new
+                {
+                    standard = Base(Path.GetFileName(Cfg.Model)) == Base(WriterModel), model = WriterModel,
+                    downloaded = File.Exists(Path.Combine(ModelsDir, WriterModel)),
+                    busy = webAsk != null, step = webStep, chat = webChat.ToArray(),
+                };
+        }
+
         (int, string) WebApi(string path, string input)
         {
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
@@ -83,7 +126,7 @@ namespace SystemHelper
                     context = Cfg.Context, gpu = Cfg.Gpu, maxSpeed = Cfg.MaxSpeed, maxNote = Cfg.MaxNote, tuneNote = Cfg.TuneNote,
                     write = WriteSpeed, read = ReadSpeedLast, engine = EngineName, threads = Cfg.Threads > 0 ? Cfg.Threads : Cpu.Cores,
                     meters = Meters(), address = Address, key = Cfg.Key, autoStart = Cfg.AutoStart,
-                    build = Build, latest = LatestBuild, updating = Updating,
+                    build = Build, latest = LatestBuild, updating = Updating, screen = Cfg.Screen, screenPort = ScreenPort, writer = WriterState(),
                     models = Models().Select(m => new { m.file, m.title, m.note, m.action }).ToArray(),
                 }));
             }
@@ -107,6 +150,9 @@ namespace SystemHelper
                 case "use": if (Models().Any(m => m.file == file && m.action != null)) run = () => _ = UseHere(file); break;
                 case "check": run = () => _ = CheckForUpdate(); break;
                 case "update": run = () => _ = UpdateAsync(); break;
+                case "ask": if (Ask((p.TryGetValue("request", out var q) ? q as string ?? "" : "").Trim(), p.TryGetValue("web", out var w) && w is bool wb && wb)) run = () => { }; break;
+                case "stop": run = () => webAsk?.Cancel(); break;
+                case "newchat": lock (webChat) { webAsk?.Cancel(); webWriter = null; webChat.Clear(); } run = () => { }; break;
             }
             if (run == null) return (409, "{\"error\":\"That can't be done right now.\"}");
             ui.Post(_ => run(), null);

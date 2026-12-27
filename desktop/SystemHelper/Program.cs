@@ -71,6 +71,9 @@ namespace SystemHelper
         /// The chat model gets the whole graphics card and the notes model runs on the CPU; and what Tune measured for both.
         public bool MaxSpeed;
         public string MaxNote = "";
+        /// Screen control is set up and on, and the password for its sign-in page.
+        public bool Screen;
+        public string ScreenPassword = "";
 
         static string FilePath => Path.Combine(Helper.Home, "config.txt");
 
@@ -102,6 +105,8 @@ namespace SystemHelper
                     case "tunenote": c.TuneNote = v; break;
                     case "maxspeed": c.MaxSpeed = v == "1"; break;
                     case "maxnote": c.MaxNote = v; break;
+                    case "screen": c.Screen = v == "1"; break;
+                    case "screenpassword": c.ScreenPassword = v; break;
                 }
             }
             if (c.Port <= 0) c.Port = 8765;
@@ -114,7 +119,8 @@ namespace SystemHelper
             "modeltitle=" + ModelTitle, "modelurl=" + ModelUrl, "template=" + Template,
             "compact=" + (Compact ? "1" : "0"), "gpu=" + (Gpu ? "1" : "0"),
             "engine=" + Engine, "threads=" + Threads, "tuned=" + Tuned, "tunenote=" + TuneNote,
-            "maxspeed=" + (MaxSpeed ? "1" : "0"), "maxnote=" + MaxNote });
+            "maxspeed=" + (MaxSpeed ? "1" : "0"), "maxnote=" + MaxNote,
+            "screen=" + (Screen ? "1" : "0"), "screenpassword=" + ScreenPassword });
     }
 
     partial class Helper : ApplicationContext
@@ -254,6 +260,7 @@ namespace SystemHelper
             updateCheck = new System.Threading.Timer(async _ => await CheckForUpdate(), null, 20_000, 6 * 3600 * 1000);
             if (!background || Cfg.Model == "") ShowWindow();
             if (Cfg.Model != "") _ = StartAsync();
+            if (Cfg.Screen) StartScreen();
         }
 
         // MARK: Updates
@@ -603,7 +610,7 @@ namespace SystemHelper
         /// Tunes once per model, by itself, when nobody has touched the PC or chatted for 5 minutes.
         void TuneWhenIdle()
         {
-            if (Cfg.Tuned == TuneKey || Tuning || Writing || Updating || !IsReady || dlFile != "") return;
+            if (Cfg.Tuned == TuneKey || Tuning || Writing || webAsk != null || Updating || !IsReady || dlFile != "") return;
             if (window.IsVisible || IdleTime() < TimeSpan.FromMinutes(5) || DateTime.Now - lastUse < TimeSpan.FromMinutes(5)) return;
             _ = TuneAsync();
         }
@@ -873,6 +880,7 @@ namespace SystemHelper
             quitting = true;
             work?.Cancel();
             StopServer();
+            StopScreen();
             KillSide(memorySide);
             if (notesSide != null) KillSide(notesSide);
             tray.Visible = false;

@@ -116,6 +116,7 @@
         <RadioButton x:Name="NavModels" Style="{StaticResource Nav}" Tag="&#xE950;" Content="Models" Checked="Navigate"/>
         <RadioButton x:Name="NavWriter" Style="{StaticResource Nav}" Tag="&#xE70F;" Content="Prompt writer" Checked="Navigate"/>
         <RadioButton x:Name="NavPhone" Style="{StaticResource Nav}" Tag="&#xE8EA;" Content="Phone" Checked="Navigate"/>
+        <RadioButton x:Name="NavScreen" Style="{StaticResource Nav}" Tag="&#xE7F4;" Content="Screen" Checked="Navigate"/>
         <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="&#xE713;" Content="Settings" Checked="Navigate"/>
       </StackPanel>
     </DockPanel>
@@ -233,6 +234,30 @@
             <StackPanel><TextBlock Style="{StaticResource H2}" Text="Phone can't connect?"/>
               <TextBlock Style="{StaticResource Small}" Margin="0,4,0,0" Text="Windows may be blocking it. Press Allow it, then choose Yes."/></StackPanel>
           </DockPanel></Border>
+        </StackPanel>
+
+        <StackPanel x:Name="PageScreen" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource H1}" Text="Screen"/>
+          <Border Style="{StaticResource CardBox}"><StackPanel>
+            <TextBlock Style="{StaticResource H2}" Text="Use this PC from a browser"/>
+            <TextBlock Style="{StaticResource Small}" Margin="0,4,0,0" Text="See and control the whole PC from a laptop or phone on your home network, with a controller if you like. Setting up installs Sunshine and the ViGEmBus controller driver, and replaces Sunshine's password if you already had it. Anyone with the password below controls this PC, so keep it to yourself. Your chat model may reply a little slower while you're connected."/>
+            <TextBlock x:Name="ScreenText" Style="{StaticResource Small}" Margin="0,12,0,0" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+              <Button x:Name="ScreenSetUp" Style="{StaticResource Primary}" Content="Set up" Click="SetUpScreen"/>
+              <Button x:Name="ScreenOff" Style="{StaticResource Plain}" Content="Turn off" Click="TurnOffScreen" Visibility="Collapsed"/>
+            </StackPanel>
+          </StackPanel></Border>
+          <Border x:Name="ScreenSignIn" Style="{StaticResource CardBox}" Visibility="Collapsed"><StackPanel>
+            <TextBlock Style="{StaticResource H2}" Text="Sign in"/>
+            <TextBlock Style="{StaticResource Small}" Margin="0,4,0,12" Text="Open the address. Your browser warns about the certificate the first time, because this PC made it itself: choose Advanced, then continue. Then sign in, pick this PC and choose Desktop."/>
+            <TextBlock Style="{StaticResource Small}" Text="Address"/>
+            <TextBlock x:Name="ScreenAddressText" FontFamily="Consolas" FontSize="20" Margin="0,0,0,8" TextWrapping="Wrap"/>
+            <TextBlock Style="{StaticResource Small}" Text="Name"/>
+            <TextBlock FontFamily="Consolas" FontSize="20" Text="owner" Margin="0,0,0,8"/>
+            <DockPanel><Button DockPanel.Dock="Right" x:Name="CopyScreen" Style="{StaticResource Plain}" Content="Copy" Click="Copy" Margin="0"/>
+              <StackPanel><TextBlock Style="{StaticResource Small}" Text="Password"/>
+                <TextBlock x:Name="ScreenPasswordText" FontFamily="Consolas" FontSize="20"/></StackPanel></DockPanel>
+          </StackPanel></Border>
         </StackPanel>
 
         <StackPanel x:Name="PageSettings" Visibility="Collapsed">

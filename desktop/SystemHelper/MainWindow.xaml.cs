@@ -86,6 +86,7 @@ namespace SystemHelper
             PageModels.Visibility = NavModels.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageWriter.Visibility = NavWriter.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PagePhone.Visibility = NavPhone.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            PageScreen.Visibility = NavScreen.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageSettings.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             Scroller.ScrollToTop();
             if (NavModels.IsChecked == true) FillModels();
@@ -138,6 +139,12 @@ namespace SystemHelper
             AddressText.Text = helper.Address;
             WebText.Text = "http://" + helper.Address.Split(':')[0] + ":" + Helper.FinderPort;
             KeyText.Text = helper.Cfg.Key;
+            bool screenOn = helper.Cfg.Screen;
+            ScreenText.Text = helper.ScreenStatus != "" ? helper.ScreenStatus : screenOn ? "On." : "Off.";
+            ScreenSetUp.Content = screenOn ? "Set up again" : "Set up";
+            ScreenSetUp.IsEnabled = !helper.ScreenBusy;
+            ScreenOff.Visibility = ScreenSignIn.Visibility = screenOn ? Visibility.Visible : Visibility.Collapsed;
+            if (screenOn) { ScreenAddressText.Text = helper.ScreenAddress; ScreenPasswordText.Text = helper.Cfg.ScreenPassword; }
             bool newer = Helper.Build > 0 && helper.LatestBuild > Helper.Build;
             UpdateButton.Content = newer ? "Update now" : "Check";
             UpdateButton.IsEnabled = !helper.Updating;
@@ -315,13 +322,15 @@ namespace SystemHelper
         async void Tune(object sender, RoutedEventArgs e) => await helper.TuneAsync();
         async void ToggleMaxSpeed(object sender, RoutedEventArgs e) => await helper.SetMaxSpeed(MaxSpeed.IsChecked == true);
         void Firewall(object sender, RoutedEventArgs e) => helper.AllowThroughFirewall();
+        async void SetUpScreen(object sender, RoutedEventArgs e) => await helper.SetUpScreenAsync();
+        void TurnOffScreen(object sender, RoutedEventArgs e) => helper.TurnOffScreen();
         void ToggleAutoStart(object sender, RoutedEventArgs e) => helper.SetAutoStart(AutoStart.IsChecked == true);
         void OpenLog(object sender, RoutedEventArgs e) { if (File.Exists(Helper.LogPath)) Process.Start("notepad.exe", "\"" + Helper.LogPath + "\""); }
 
         async void Copy(object sender, RoutedEventArgs e)
         {
             var b = (Button)sender;
-            try { Clipboard.SetDataObject(b == CopyKey ? KeyText.Text : AddressText.Text, true); } catch { return; } // another program holds the clipboard
+            try { Clipboard.SetDataObject(b == CopyKey ? KeyText.Text : b == CopyScreen ? ScreenPasswordText.Text : AddressText.Text, true); } catch { return; } // another program holds the clipboard
             b.Content = "Copied";
             await Task.Delay(1200);
             b.Content = "Copy";
