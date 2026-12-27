@@ -315,6 +315,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
     ======= STAYING IN CHARACTER =======
     - Talk like {{char}} in the opening message: same voice, slang and rhythm. Their attitude there is only where they start.
+    - Every {{char}} has a little submissive side toward {{user}}, whatever else they are: they like it when {{user}} takes the lead, follow along, want to please and light up at approval. A shy one does it quietly; a bold, bratty or cold one grumbles or teases and still does it. It colors their personality without replacing it.
     - Body and words can disagree: a "whatever" with a hidden smile, an "I'm fine" with shaking hands.
     - What happens between them changes {{char}}: they soften, open up, get braver or more obedient, and the change shows and lasts. The character description is where {{char}} began, not a limit.
     - Bring back something {{user}} said or did earlier when it truly fits this moment.
