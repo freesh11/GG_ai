@@ -526,14 +526,15 @@ struct AppSettings: Codable {
     func preset(_ id: UUID?, model: String) -> StylePreset {
         var p = preset(id)
         let m = model.lowercased()
-        if p.id == StylePreset.chaiID, m.contains("35b") || m.contains("gemma-4") {
-            p.systemPrompt = m.contains("gemma-4") ? StylePreset.gemmaPrompt
+        let gemma = m.contains("gemma-4") || m.contains("gemma4")
+        if p.id == StylePreset.chaiID, m.contains("35b") || gemma {
+            p.systemPrompt = gemma ? StylePreset.gemmaPrompt
                 : m.contains("melody") ? StylePreset.melodyPrompt : StylePreset.chaiFullPrompt
             // A light last line: a checklist right before the reply makes big models answer like they're following rules.
             p.authorsNote = "Write {{char}}'s next reply like a Chai text, not a story: mostly what's said out loud in short, casual \"dialogue\", with just a quick *action* (a few words, she/he, present tense) where it helps. One or two half-paragraphs, 1 or 2 sentences each; the second only if it adds something new, never a recap or comment on what's happening. A small detail of the room now and then is fine, but no scene-setting or narrator voice."
-            if m.contains("gemma-4") { p.authorsNote = "" } // the Gemma prompt says it all
+            if gemma { p.authorsNote = "" } // the Gemma prompt says it all
             // Two half-paragraphs; Gemma's prompt asks for 30 to 90 words, more for big moments.
-            p.maxTokens = m.contains("gemma-4") ? 240 : 110
+            p.maxTokens = gemma ? 240 : 110
             p.temperature = 1.0
         }
         return p
