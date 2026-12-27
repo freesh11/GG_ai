@@ -196,6 +196,11 @@
               <Button DockPanel.Dock="Right" x:Name="CopyKey" Style="{StaticResource Plain}" Content="Copy" Click="Copy" Margin="0"/>
               <TextBlock x:Name="KeyText" FontFamily="Consolas" FontSize="20" VerticalAlignment="Center"/></DockPanel>
           </StackPanel></Border>
+          <Border Style="{StaticResource CardBox}"><StackPanel>
+            <TextBlock Style="{StaticResource H2}" Text="Use it in a browser"/>
+            <TextBlock Style="{StaticResource Small}" Margin="0,4,0,8" Text="On a laptop or phone on the same network, open this address and type the key."/>
+            <TextBlock x:Name="WebText" FontFamily="Consolas" FontSize="20"/>
+          </StackPanel></Border>
           <Border Style="{StaticResource CardBox}"><DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Content="Allow it" Click="Firewall" VerticalAlignment="Center" Margin="16,0,0,0"/>
             <StackPanel><TextBlock Style="{StaticResource H2}" Text="Phone can't connect?"/>

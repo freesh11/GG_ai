@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0B0F">
+<title>System Helper</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:#0B0B0F;color:#F2F2F5;font:14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.app{display:flex;min-height:100vh}
+nav{width:212px;flex:none;padding:22px 8px 18px 16px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+nav b{font-size:18px;margin:0 0 16px 16px}
+nav button{display:flex;align-items:center;height:44px;padding:0 16px;border-radius:22px;background:none;color:#A3A3B3;text-align:left}
+nav button:hover{background:#1C1C25}
+nav button[aria-current=page]{background:#FF3B5C;color:#fff}
+#side{margin-top:auto;background:#15151C;border-radius:18px;padding:12px 14px;font-size:13px}
+main{flex:1;min-width:0;max-width:760px;padding:22px 24px 24px 16px}
+h1{font-size:28px;margin-bottom:18px}
+h2{font-size:16px;font-weight:600}
+.card{background:#15151C;border:1px solid #26262F;border-radius:22px;padding:18px 22px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:16px}
+.row>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.small{font-size:13px;color:#A3A3B3;margin-top:4px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.big{font-size:26px;font-weight:700}
+button{font:600 14px inherit;font-family:inherit;border:0;cursor:pointer;height:38px;padding:0 18px;border-radius:19px;background:#24242E;color:#F2F2F5;flex:none}
+button.primary{background:#FF3B5C;color:#fff}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #F2F2F5}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#A3A3B3;margin-right:8px}
+.bar{height:8px;border-radius:4px;background:#26262F;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:#FF3B5C;border-radius:4px}
+.switch{appearance:none;width:48px;height:28px;border-radius:14px;background:#2A2A35;position:relative;cursor:pointer;flex:none}
+.switch::after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#A3A3B3;top:4px;left:4px}
+.switch:checked{background:#FF3B5C}
+.switch:checked::after{left:24px;background:#fff}
+.switch:disabled{opacity:.4}
+.mono{font:20px Consolas,ui-monospace,monospace;overflow-wrap:anywhere}
+pre{font:12px Consolas,ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;margin-top:12px;color:#A3A3B3}
+#login{max-width:420px;margin:12vh auto;padding:0 16px}
+#login input{width:100%;font:20px Consolas,ui-monospace,monospace;text-transform:uppercase;background:#0B0B0F;color:#F2F2F5;border:1px solid #26262F;border-radius:14px;padding:12px;margin:16px 0}
+#note{color:#F87171;margin-bottom:12px}
+@media(max-width:680px){
+ .app{display:block}
+ nav{position:fixed;inset:auto 0 0 0;width:auto;height:auto;flex-direction:row;background:#15151C;border-top:1px solid #26262F;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:1}
+ nav b,#side{display:none}
+ nav button{flex:1;justify-content:center;padding:0}
+ main{padding:18px 12px calc(84px + env(safe-area-inset-bottom))}
+ .three{gap:8px}.three .card{padding:12px}.big{font-size:20px}
+ .card{padding:16px}
+}
+</style>
+</head>
+<body>
+<form id="login" class="card" hidden>
+  <h1>System Helper</h1>
+  <label for="key" class="small">Type the key shown on your PC, in System Helper under Phone.</label>
+  <input id="key" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" required>
+  <button class="primary">Connect</button>
+  <p id="loginNote" class="small" role="alert"></p>
+</form>
+
+<div class="app" id="app" hidden>
+<nav>
+  <b>System Helper</b>
+  <button data-page="home" aria-current="page">Home</button>
+  <button data-page="models">Models</button>
+  <button data-page="phone">Phone</button>
+  <button data-page="settings">Settings</button>
+  <div id="side"><span class="dot"></span><span></span></div>
+</nav>
+<main>
+  <p id="note" role="alert" hidden></p>
+
+  <section id="home">
+    <h1>Home</h1>
+    <div class="card">
+      <div class="small"><span class="dot" id="dot"></span><span id="state"></span></div>
+      <div id="title" style="font-size:24px;font-weight:700;margin-top:6px;overflow-wrap:anywhere"></div>
+      <div class="small" id="detail"></div>
+      <div id="progress" hidden><div class="bar" style="margin-top:14px"><i></i></div><div class="small"></div></div>
+      <div class="row" style="margin-top:16px;gap:8px"><button class="primary" id="restart">Restart</button><button id="cancel" hidden>Cancel download</button></div>
+    </div>
+    <div class="three">
+      <div class="card"><div class="small">Writing speed</div><div class="big" id="write">–</div><div class="small">tokens a second</div></div>
+      <div class="card"><div class="small">Reading speed</div><div class="big" id="read">–</div><div class="small">tokens a second</div></div>
+      <div class="card"><div class="small">Engine</div><div class="big" id="engine"></div><div class="small" id="threads"></div></div>
+    </div>
+    <div class="card row"><div><h2>Speed tuning</h2><div class="small" id="tuneText"></div></div><button id="tune">Tune now</button></div>
+    <div class="card row"><div><h2>Max speed</h2><div class="small" id="maxText"></div></div><input type="checkbox" class="switch" id="maxspeed" aria-label="Max speed"></div>
+    <div class="card" id="meters"></div>
+  </section>
+
+  <section id="models" hidden>
+    <h1>Models</h1>
+    <div id="list"></div>
+    <p class="small">To add your own .gguf file, use System Helper on the PC.</p>
+  </section>
+
+  <section id="phone" hidden>
+    <h1>Phone</h1>
+    <div class="card">
+      <h2>Connect your phone</h2>
+      <p class="small">On the phone's Computer page, type these in. Both need to be on the same network.</p>
+      <p class="small">Address</p><div class="mono" id="address"></div>
+      <p class="small">Key</p><div class="mono" id="keyText"></div>
+    </div>
+  </section>
+
+  <section id="settings" hidden>
+    <h1>Settings</h1>
+    <div class="card row"><div><h2>Start when I sign in</h2><div class="small">Runs quietly by the clock, ready for your phone.</div></div><input type="checkbox" class="switch" id="autostart" aria-label="Start when I sign in"></div>
+    <div class="card row"><div><h2>Updates</h2><div class="small" id="updateText"></div></div><button id="update">Check</button></div>
+    <div class="card"><div class="row"><div><h2>Log</h2><div class="small">What the engine has been doing, for when something goes wrong.</div></div><button id="log">Open log</button></div><pre id="logText" hidden></pre></div>
+    <div class="card row"><div><h2>This browser</h2><div class="small">Forget the key on this device.</div></div><button id="forget">Sign out</button></div>
+  </section>
+</main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let key = localStorage.getItem("key") || "", state = null, timer, listShown = "";
+
+async function call(path, body) {
+  const r = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + key },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (r.status === 401) { signOut("That key doesn't match. Check it on your PC."); throw new Error("key"); }
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || "That didn't work.");
+  return data;
+}
+
+function note(text) { $("note").textContent = text; $("note").hidden = !text; }
+
+function signOut(why) {
+  clearTimeout(timer);
+  key = ""; localStorage.removeItem("key");
+  $("app").hidden = true; $("login").hidden = false; $("loginNote").textContent = why || "";
+}
+
+let asking = false, offline = false;
+async function refresh() {
+  clearTimeout(timer);
+  if (!key || asking) return;
+  asking = true;
+  try {
+    state = await call("/web/state");
+    $("login").hidden = true; $("app").hidden = false;
+    if (offline) { note(""); offline = false; }
+    show(state);
+  } catch (e) {
+    if (e.message !== "key") {
+      offline = true;
+      if ($("app").hidden) { $("login").hidden = false; $("loginNote").textContent = "Can't reach your PC. Trying again…"; }
+      else note("Can't reach your PC. Trying again…");
+    }
+  }
+  asking = false;
+  if (key) timer = setTimeout(refresh, document.hidden ? 10000 : 1500);
+}
+
+async function act(action, more) {
+  note("");
+  try { await call("/web/do", { action, ...more }); }
+  catch (e) { if (e.message !== "key") note(e.message); }
+  setTimeout(refresh, 300);
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function show(s) {
+  const down = s.downloading, bad = !!s.error || /^(Problem|Update failed|The engine keeps)/.test(s.status);
+  const ready = s.ready && !s.tuning;
+  const word = bad ? "Problem" : s.tuning ? "Tuning" : down ? "Downloading" : ready ? "Running" : !s.model ? "Choose a model" : "Getting ready";
+  const colour = bad ? "#F87171" : ready && !down ? "#4ADE80" : "#FBBF24";
+  $("dot").style.background = $("side").firstElementChild.style.background = colour;
+  $("state").textContent = $("side").lastElementChild.textContent = word;
+  $("title").textContent = s.title;
+  $("detail").textContent = ready && !bad && !down ? `Your phone can chat with it. Remembers up to ${s.context.toLocaleString()} tokens of chat.` : s.status;
+
+  $("progress").hidden = $("cancel").hidden = !down;
+  if (down) {
+    $("progress").querySelector("i").style.width = (down.total ? Math.min(100, 100 * down.done / down.total) : 0) + "%";
+    $("progress").lastElementChild.textContent = (down.done / 1e9).toFixed(1) + (down.total ? " of " + (down.total / 1e9).toFixed(1) : "") + " GB";
+  }
+  $("restart").disabled = !s.model || s.tuning;
+  if (s.write > 0) $("write").textContent = s.write.toFixed(1);
+  if (s.read > 0) $("read").textContent = Math.round(s.read);
+  $("engine").textContent = s.engine;
+  $("threads").textContent = s.threads + " CPU threads";
+
+  $("tune").disabled = s.tuning || !s.model || !!down;
+  $("tuneText").textContent = s.tuning && down ? "Getting the engine made for NVIDIA cards to compare. You can keep chatting."
+    : s.tuning ? "Measuring. Chats pause for a few minutes, then start again by themselves."
+    : s.tuneNote ? "Last result: " + s.tuneNote + "."
+    : "Finds the fastest engine and thread count for this PC. It doesn't change the model or how it replies. Takes a few minutes, and also runs by itself once when the PC is idle.";
+  $("maxspeed").checked = s.maxSpeed;
+  $("maxspeed").disabled = s.tuning || !s.gpu;
+  $("maxText").textContent = "Gives your chat model the whole graphics card. The scene and mood notes then run on the processor, so they can miss a reply when you answer very quickly."
+    + (s.maxNote ? " Measured: " + s.maxNote + "." : "");
+
+  $("meters").replaceChildren(...s.meters.map((m, i) => {
+    const box = el("div"), row = el("div", "row"), bar = el("div", "bar"), fill = el("i");
+    if (i) box.style.marginTop = "14px";
+    row.append(el("div", "", m.name), el("span", "small", m.value));
+    row.firstChild.style.fontWeight = 600;
+    fill.style.width = Math.min(100, 100 * m.share) + "%";
+    bar.append(fill); box.append(row, bar);
+    return box;
+  }));
+
+  // Rebuilt only when it changes, so a button doesn't vanish from under a finger.
+  const list = JSON.stringify(s.models);
+  if (list !== listShown) {
+    listShown = list;
+    $("list").replaceChildren(...s.models.map(m => {
+      const card = el("div", "card row"), text = el("div");
+      text.append(el("h2", "", m.title), el("div", "small", m.note));
+      card.append(text);
+      if (!m.action) { const used = el("b", "", "In use"); used.style.color = "#4ADE80"; card.append(used); }
+      else {
+        const b = el("button", m.action === "Use" ? "primary" : "", m.action);
+        b.setAttribute("aria-label", m.action + " " + m.title);
+        b.onclick = () => { go("home"); act("use", { file: m.file }); };
+        card.append(b);
+      }
+      return card;
+    }));
+  }
+
+  $("address").textContent = s.address;
+  $("keyText").textContent = s.key;
+  $("autostart").checked = s.autoStart;
+  const newer = s.build > 0 && s.latest > s.build;
+  $("update").textContent = newer ? "Update now" : "Check";
+  $("update").disabled = s.updating;
+  $("updateText").textContent = s.updating ? "Updating. System Helper restarts by itself."
+    : !s.build ? "Development build."
+    : newer ? `Build ${s.latest} is out. You have ${s.build}.` : `You have the newest build (${s.build}).`;
+}
+
+function go(page) {
+  for (const b of document.querySelectorAll("nav button")) {
+    if (b.dataset.page === page) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    $(b.dataset.page).hidden = b.dataset.page !== page;
+  }
+  scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => go(b.dataset.page);
+$("restart").onclick = () => act("restart");
+$("cancel").onclick = () => act("cancel");
+$("tune").onclick = () => act("tune");
+$("maxspeed").onchange = e => act("maxspeed", { on: e.target.checked });
+$("autostart").onchange = e => act("autostart", { on: e.target.checked });
+$("update").onclick = () => act(state.build > 0 && state.latest > state.build ? "update" : "check");
+$("log").onclick = async () => {
+  try {
+    $("logText").textContent = (await call("/web/log")).log;
+    $("logText").hidden = false;
+    $("logText").scrollTop = $("logText").scrollHeight;
+  } catch (e) { if (e.message !== "key") note(e.message); }
+};
+$("forget").onclick = () => signOut();
+$("login").onsubmit = e => {
+  e.preventDefault();
+  key = $("key").value.trim().toUpperCase();
+  localStorage.setItem("key", key);
+  $("loginNote").textContent = "Connecting…";
+  refresh();
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+if (key) refresh(); else signOut();
+</script>
+</body>
+</html>

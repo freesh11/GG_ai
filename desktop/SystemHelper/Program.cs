@@ -116,7 +116,7 @@ namespace SystemHelper
             "maxspeed=" + (MaxSpeed ? "1" : "0"), "maxnote=" + MaxNote });
     }
 
-    class Helper : ApplicationContext
+    partial class Helper : ApplicationContext
     {
         public static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SystemHelper");
         static readonly string ServerDir = Path.Combine(Home, "engine");
@@ -940,10 +940,11 @@ namespace SystemHelper
                     }
                     string path = request.Split(' ').Skip(1).FirstOrDefault() ?? "";
                     int code = 200;
-                    string body;
+                    string body, type = "application/json";
                     bool authed = auth == "Bearer " + Cfg.Key;
 
-                    if (path.StartsWith("/hello"))
+                    if (path == "/") (body, type) = (WebPage, "text/html; charset=utf-8");
+                    else if (path.StartsWith("/hello"))
                         body = $"{{\"app\":\"SystemHelper\",\"port\":{Cfg.Port},\"model\":\"{Json(modelTitle)}\",\"ready\":{B(ready)}}}";
                     else if (path.StartsWith("/pair") && PairingOpen)
                     {
@@ -956,6 +957,7 @@ namespace SystemHelper
                         body = "{\"error\":\"Open System Helper on your PC, then search again.\"}";
                     }
                     else if (!authed) { code = 401; body = "{\"error\":\"Wrong key.\"}"; }
+                    else if (path.StartsWith("/web/")) (code, body) = Web(path, input);
                     else if (path.StartsWith("/state")) body = StateJson();
                     else if (path.StartsWith("/update")) { ui.Post(async _ => await UpdateAsync(), null); body = "{}"; }
                     else if (path.StartsWith("/use")) (code, body) = UseFromPhone(input);
@@ -970,7 +972,7 @@ namespace SystemHelper
                     else { code = 404; body = "{}"; }
 
                     var data = Encoding.UTF8.GetBytes(body);
-                    var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {(code == 200 ? "OK" : "No")}\r\nContent-Type: application/json\r\nContent-Length: {data.Length}\r\nConnection: close\r\n\r\n");
+                    var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {(code == 200 ? "OK" : "No")}\r\nContent-Type: {type}\r\nContent-Length: {data.Length}\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n");
                     stream.Write(head, 0, head.Length);
                     stream.Write(data, 0, data.Length);
                 }

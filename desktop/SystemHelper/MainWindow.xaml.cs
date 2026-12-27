@@ -124,6 +124,7 @@ namespace SystemHelper
                 + (helper.Cfg.MaxNote != "" ? " Measured: " + helper.Cfg.MaxNote + "." : "");
 
             AddressText.Text = helper.Address;
+            WebText.Text = "http://" + helper.Address.Split(':')[0] + ":" + Helper.FinderPort;
             KeyText.Text = helper.Cfg.Key;
             bool newer = Helper.Build > 0 && helper.LatestBuild > Helper.Build;
             UpdateButton.Content = newer ? "Update now" : "Check";
@@ -164,26 +165,17 @@ namespace SystemHelper
             finally { reading = false; }
         }
 
+        /// The web page changed a switch.
+        public void ShowMaxSpeed(bool on) => MaxSpeed.IsChecked = on;
+        public void ShowAutoStart(bool on) => AutoStart.IsChecked = on;
+
         // MARK: Models
 
         /// Also called when the phone switches the model.
         public void FillModels()
         {
             ModelList.Children.Clear();
-            string current = helper.Cfg.Model;
-            var files = helper.OnDisk();
-            var here = files.ToList();
-            if (current != "" && !here.Contains(current)) here.Insert(0, current); // downloading now, or the user's own file elsewhere
-            foreach (var file in here.OrderByDescending(f => f == current))
-            {
-                var known = Helper.Catalog.FirstOrDefault(m => m.File == file) ?? Helper.Catalog.FirstOrDefault(m => Helper.Base(m.File) == Helper.Base(Path.GetFileName(file)));
-                string path = Path.IsPathRooted(file) ? file : Path.Combine(Helper.ModelsFolder, file);
-                string size = File.Exists(path) ? $"{new FileInfo(path).Length / 1e9:0.0} GB" : "Downloading";
-                AddModel(file == current ? helper.CurrentTitle : known?.Title ?? Path.GetFileNameWithoutExtension(file),
-                         size + (string.IsNullOrEmpty(known?.Note) ? "" : " · " + known.Note), file == current ? null : "Use", file);
-            }
-            foreach (var m in Helper.Catalog.Where(m => m.SizeGB > 0 && !here.Any(f => Helper.Base(Path.GetFileName(f)) == Helper.Base(m.File))))
-                AddModel(m.Title, $"{m.SizeGB:0.0} GB · {m.Note}", "Download", m.File);
+            foreach (var m in helper.Models()) AddModel(m.title, m.note, m.action, m.file);
             Refresh();
         }
 
