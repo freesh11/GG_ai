@@ -379,7 +379,7 @@ struct PromptBuilder {
     /// Phone chats have no tracker, so there it only applies once a relationship has been tracked.
     var slowBurnNote: String {
         guard nsfw, compact || !bond.isEmpty, !PromptBuilder.together(bond) else { return "" }
-        return "Slow burn: {{char}} and {{user}} aren't together yet. If {{char}} feels attraction or arousal, they keep it to themselves the way their personality would: a smirk, a joke, a dare, changing the subject, a look held a second too long. They stay relaxed and sure of themselves, not nervous or stammering, unless their character is written as shy. No sexual moves or lewd talk yet, and if {{user}} moves fast {{char}} slows it down in their own way. Desire builds slowly over many replies."
+        return "Slow burn: {{char}} and {{user}} aren't together yet. If {{char}} feels attraction or arousal, they keep it to themselves the way their personality would: a smirk, a joke, a dare, changing the subject, a look held a second too long. They stay relaxed and sure of themselves, not nervous or stammering, unless their character is written as shy. {{char}} doesn't start sexual moves or lewd talk yet, but if {{user}} takes the lead, {{char}} lets them and goes along in their own way instead of resisting or stalling."
     }
 
     var paceNote: String {

@@ -309,6 +309,8 @@ final class ChatController {
                 params.dryMultiplier = settings.generation.dryMultiplier
                 params.dryBase = settings.generation.dryBase
                 params.dryAllowedLength = settings.generation.dryAllowedLength
+                // Gemma writes odd words when pushed off repeated ones; DRY still stops copied phrases.
+                if preset.systemPrompt == StylePreset.gemmaPrompt { params.repeatPenalty = 1 }
                 // RPBizkit lists none of its own; these are its parent model's (Kitchoon V3.1).
                 if pcModel.contains("rpbizkit") {
                     params.temperature = 0.85; params.minP = 0.05; params.repeatPenalty = 1; params.dryMultiplier = 0
