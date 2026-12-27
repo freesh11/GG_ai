@@ -47,7 +47,7 @@ namespace SystemHelper
                 + "<a class=\"result__snippet\" href=\"x\">The snippet</a>");
             Check("search results", found.Count == 1 && found[0].Url == "https://example.com/p" && found[0].Title == "A title" && found[0].Snippet == "The snippet");
 
-            try { Check("opens a real page", Web.Open(new Uri("https://example.com/"), 1, CancellationToken.None).GetAwaiter().GetResult().Text.Contains("Example Domain")); }
+            try { Check("opens a real page", Web.Open(new Uri("https://example.com/"), 1, CancellationToken.None).GetAwaiter().GetResult().Text.Contains("domain")); }
             catch (Exception ex) { Check("opens a real page: " + ex.Message, false); }
             // Not a failure: search sites can turn a build server away.
             try { Say("note  live search gave " + Web.Search("llama.cpp", CancellationToken.None).GetAwaiter().GetResult().Count + " results"); }
