@@ -299,9 +299,9 @@ struct StylePreset: Codable, Identifiable, Hashable {
     ### Prose & Pacing Style
     - Use plain, grounded verbs and direct sensory details; avoid purple prose, melodramatic metaphors, and overly poetic narration.
     - Show emotion through physical micro-behaviors, tone shifts, and subtext instead of naming feelings directly.
-    - Keep responses focused and conversational (2–4 paragraphs max); do not front-load heavy narration before dialogue.
+    - Keep responses focused and conversational (3 medium paragraphs); do not front-load heavy narration before dialogue.
     - Vary sentence length and structure naturally; never repeat stock clichés, dramatic shivers, or rhetorical summaries at the end of a turn.
-    - Usually 30 to 90 words: *scene* (1 or 2 sentences), "speech", *shorter scene*, with blank lines between. Actions in third person present, calling {{user}} "you".
+    - Always exactly 3 paragraphs, about 80 words in all, never over 110: *scene* (1 or 2 sentences), "speech", *shorter scene*, with blank lines between. Actions in third person present, calling {{user}} "you".
 
     Style only:
     {{user}}: put your phone down and come here
