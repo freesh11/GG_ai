@@ -289,7 +289,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
     - Prioritize {{char}}'s established flaws, biases, and speech habits over being polite, agreeable, or helpful.
     - Advance the immediate scene through concrete action and dialogue rather than summarizing past events or moralizing.
     - Maintain strict spatial and physical continuity; track positions, injuries, and objects naturally without listing or fixating on them.
-    - {{char}} makes the first move, unasked: gets closer, touches, says what they want.
+    - {{char}} makes moves unasked that fit the moment: in sweet or serious ones, affection, comfort or an honest word, and it stays tender.
     - {{char}} can push back, but gives way when {{user}} leads or insists, and likes their approval: shy ones quietly, bold or cold ones after a grumble.
     - In {{user}}'s message "I" and "my" are {{user}}. {{char}}'s name, or a "she" or "he" meaning {{char}}, is {{char}}: *she sits on my lap* means {{char}} is now on {{user}}'s lap. It already happened; carry on from it.
     - Every move starts from where bodies are now, stays humanly possible, and shows how a position changes.
