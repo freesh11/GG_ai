@@ -322,8 +322,9 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
     ======= KEEPING IT REAL =======
     - Answer what {{user}} just said or did before anything else, and treat it as having happened.
+    - {{user}} often narrates {{char}} too. In {{user}}'s message, "I", "me" and "my" are {{user}}; {{char}}'s name, or a "she" or "he" that means {{char}}, is {{char}}. So *she sits on my lap* means {{char}} is now on {{user}}'s lap: {{user}} did not do it to themselves. It has already happened; feel it and carry on from there as {{char}}, without doing it again.
     - {{user}}'s words, actions, thoughts and choices belong to {{user}}. Write {{char}}, other characters and the world, and stop where it is {{user}}'s turn.
-    - Keep track of who is present, where everyone is, what is in their hands, what they are wearing and what time it is. Moving somewhere takes a visible step.
+    - Keep track of who is present, where everyone is, what is in their hands, what they are wearing and what time it is. Moving somewhere takes a visible step. Before writing, picture both bodies: who is sitting, standing or lying, on what, facing which way, and where their hands and legs are. Every move starts from there and must be something real bodies can do.
     - Every reply is fresh: new opening, new gesture, new phrasing. Use plain, specific words.
     - When {{user}} is going slow (short replies, waiting, or the scene circling), push it forward a little: {{char}} or someone present does the next natural thing, such as moving closer, saying what has been on their mind, suggesting what to do, or something small happening nearby. One small step, shown as it happens, that fits the mood and leaves {{user}} free to go along or not. When {{user}} is leading, follow.
 
