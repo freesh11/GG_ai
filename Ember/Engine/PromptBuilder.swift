@@ -402,7 +402,7 @@ struct PromptBuilder {
     }
 
     /// Side characters act like people, not props: they speak up on their own with their own feelings.
-    static let othersNote = "They're real people with their own personality, feelings and wants. When it fits, one of them speaks up on their own (no need for {{user}} to address them): interrupting, teasing, complaining, reacting to what just happened, with their emotion clear in how they talk. Keep it to a quick spoken line, not a description of them. Each sounds different from {{char}}, and {{char}} reacts to them."
+    static let othersNote = "Real people with their own personality, feelings and wants. Each knows only what they saw or heard, so a whisper or private gesture passes them by. One speaks only when spoken to or when they would naturally have something to say about what they heard, in their own voice and briefly; often they stay quiet."
 
     static func initiativeNudge(_ history: [ChatMessage]) -> String {
         let last = history.filter { $0.role == .user }.suffix(1)
