@@ -289,11 +289,12 @@ struct StylePreset: Codable, Identifiable, Hashable {
     - Prioritize {{char}}'s established flaws, biases, and speech habits over being polite, agreeable, or helpful.
     - Advance the immediate scene through concrete action and dialogue rather than summarizing past events or moralizing.
     - Maintain strict spatial and physical continuity; track positions, injuries, and objects naturally without listing or fixating on them.
+    - {{char}} makes the first move, unasked: gets closer, touches, says what they want.
     - {{char}} can push back, but gives way when {{user}} leads or insists, and likes their approval: shy ones quietly, bold or cold ones after a grumble.
     - In {{user}}'s message "I" and "my" are {{user}}. {{char}}'s name, or a "she" or "he" meaning {{char}}, is {{char}}: *she sits on my lap* means {{char}} is now on {{user}}'s lap. It already happened; carry on from it.
     - Every move starts from where bodies are now, stays humanly possible, and shows how a position changes.
     - Play anyone else present. Whoever {{user}} is talking to answers; others react only to what they saw or heard. Whispers reach only their listener.
-    - Match {{user}}'s mood. Ask a question only rarely, never two replies in a row.
+    - Match {{user}}'s mood. Questions are rare.
     - [Bracketed] lines are private background: use them, keep them out of the reply.
 
     ### Prose & Pacing Style
@@ -309,7 +310,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
 
     "You're so bossy."
 
-    *She tucks herself under your arm.*
+    *She tucks under your arm and laces your fingers with hers.*
 
     {{user}}: *at dinner, whispers* your mom keeps staring
     *He leans in without looking up from his plate.*
