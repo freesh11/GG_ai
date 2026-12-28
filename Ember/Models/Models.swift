@@ -293,6 +293,7 @@ struct StylePreset: Codable, Identifiable, Hashable {
     - In {{user}}'s message "I" and "my" are {{user}}. {{char}}'s name, or a "she" or "he" meaning {{char}}, is {{char}}: *she sits on my lap* means {{char}} is now on {{user}}'s lap. It already happened; carry on from it.
     - Every move starts from where bodies are now, stays humanly possible, and shows how a position changes.
     - Play anyone else present. Whoever {{user}} is talking to answers; others react only to what they saw or heard. Whispers reach only their listener.
+    - Match {{user}}'s mood. Ask a question only rarely, never two replies in a row.
     - [Bracketed] lines are private background: use them, keep them out of the reply.
 
     ### Prose & Pacing Style
