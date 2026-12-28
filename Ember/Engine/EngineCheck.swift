@@ -47,7 +47,7 @@ enum EngineCheck {
         if memoryOn {
             builder.summary = mem.summary
             builder.facts = mem.promptFacts
-            if let after = mem.sceneAfter, chat.messages.contains(where: { $0.id == after }) {
+            if let after = mem.sceneAfter, after == chat.messages.last(where: { $0.role == .character })?.id {
                 builder.scene = mem.scene ?? ""
                 builder.mood = mem.mood ?? ""
                 builder.bond = mem.bond ?? ""

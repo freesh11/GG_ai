@@ -265,12 +265,16 @@ final class ChatController {
                     mem = m
                     builder.summary = m.summary
                     builder.facts = m.promptFacts
-                    // Only a scene worked out after a message still in the chat (not one from a reply being redone).
-                    if let after = m.sceneAfter, let scene = m.scene, history.contains(where: { $0.id == after }) {
-                        builder.scene = scene
-                        builder.mood = m.mood ?? ""
+                    // Positions and mood only if worked out after their latest reply: replying before the tracker
+                    // finishes left a scene from several turns ago, given to the model as where everyone is now.
+                    // The relationship changes slowly, so an older one is still right.
+                    if let after = m.sceneAfter, history.contains(where: { $0.id == after }) {
                         builder.bond = m.bond ?? ""
-                        builder.others = m.others ?? ""
+                        if after == history.last(where: { $0.role == .character })?.id {
+                            builder.scene = m.scene ?? ""
+                            builder.mood = m.mood ?? ""
+                            builder.others = m.others ?? ""
+                        }
                     }
                     builder.remember(m.people ?? [], history: history)
                     // Room for ~6,000 tokens of recent chat on top of the fixed parts (plus ~700 for recalled messages).
@@ -313,7 +317,7 @@ final class ChatController {
                 if preset.systemPrompt == StylePreset.gemmaPrompt { params.repeatPenalty = 1 }
                 // RPBizkit lists none of its own; these are its parent model's (Kitchoon V3.1).
                 if pcModel.contains("rpbizkit") {
-                    params.temperature = 0.85; params.minP = 0.05; params.repeatPenalty = 1; params.dryMultiplier = 0
+                    params.temperature = 0.85; params.minP = 0.05; params.repeatPenalty = 1
                 }
                 params.stopStrings = (settings.generation.stopStrings.map(builder.macros) + builder.autoStops)
                     .filter { !$0.isEmpty }
