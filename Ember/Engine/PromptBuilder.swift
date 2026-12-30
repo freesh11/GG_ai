@@ -102,7 +102,7 @@ struct PromptBuilder {
             for (slot, value) in [("{{description}}", orNone(card.description)), ("{{personality}}", orNone(card.personality)),
                                   ("{{scenario}}", orNone(scenario)), ("{{persona}}", orNone(persona.description)),
                                   ("{{summary}}", orNone(summary)), ("{{saved_facts}}", facts),
-                                  ("{{content_settings}}", nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff)] {
+                                  ("{{content_settings}}", nsfw ? PromptBuilder.nsfwChai : PromptBuilder.nsfwOff)] {
                 sys = sys.replacingOccurrences(of: slot, with: value)
             }
         }
@@ -133,12 +133,12 @@ struct PromptBuilder {
         var turn = "[This Turn | Beat: " + beat + " | Avoid repeating: " + (avoid.isEmpty ? "nothing flagged" : avoid)
         if !memories.isEmpty { turn += " | Might relate (already happened): " + memories.joined(separator: " / ") }
         let gemma = preset.systemPrompt == StylePreset.gemmaPrompt
-        // With nothing tracked, Gemma filled the empty mood line in and wrote the bracket notes back as its reply.
-        var lines: [String] = (gemma && mood.isEmpty && bond.isEmpty ? [] : [inner + "]"]) + [where_ + "]"]
-        if !others.isEmpty { lines.append("[Others Present | " + others + " | " + PromptBuilder.othersNote + "]") }
+        // Gemma chats Chai style: no mood, scene or direction notes, only memory and what the card or user set.
+        var lines: [String] = gemma ? [] : [inner + "]", where_ + "]"]
+        if !gemma && !others.isEmpty { lines.append("[Others Present | " + others + " | " + PromptBuilder.othersNote + "]") }
         if !people.isEmpty { lines.append("[People | " + PromptBuilder.peopleNote + " " + people.joined(separator: " / ") + "]") }
         if !paceNote.isEmpty { lines.append("[Pace | " + paceNote + "]") }
-        if !slowBurnNote.isEmpty { lines.append("[" + slowBurnNote.replacingOccurrences(of: "Slow burn: ", with: "Slow Burn | ") + "]") }
+        if !gemma && !slowBurnNote.isEmpty { lines.append("[" + slowBurnNote.replacingOccurrences(of: "Slow burn: ", with: "Slow Burn | ") + "]") }
         // Gemma's prompt has its own pacing and variety rules, which the This Turn note worked against.
         if !gemma { lines.append(turn + "]") }
         else if !memories.isEmpty { lines.append("[Might relate (already happened): " + memories.joined(separator: " / ") + "]") }
@@ -147,25 +147,7 @@ struct PromptBuilder {
         for extra in [card.postHistoryInstructions, chatNote] where !extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             lines.append("[Note | " + extra + "]")
         }
-        if gemma { lines.append("[Note | " + PromptBuilder.varietyNote() + "]") } // last, where it's followed best
         return macros(lines.joined(separator: "\n"))
-    }
-
-    /// Without this nearly every Gemma reply opened "She ..." and only reacted. A different pick each reply, so
-    /// regenerating changes it too.
-    static func varietyNote() -> String {
-        let moves = ["say what you honestly think, with one concrete detail from your own life",
-                     "start something nobody mentioned: an idea, a dare, a task or a small plan",
-                     "let your mood shift from your last reply because of what was just said or done",
-                     "tease or challenge {{user}} about something specific they said or did",
-                     "notice something in the room or about {{user}} and act on it",
-                     "let a softer, more honest side slip for a moment",
-                     "bring back a small thing from earlier and give it a new turn"]
-        let opens = ["a sound or something in the room", "{{char}}'s hand, shoulder or knee", "an -ing verb",
-                     "a thing {{char}} is holding or wearing"]
-        let closes = ["a short time word like Then or After a second", "a sound or something in the room",
-                      "an -ing verb", "a body part"]
-        return "This reply, if it fits the moment: \(moves.randomElement()!). The first scene, still in *asterisks*, begins with \(opens.randomElement()!) instead of She, He or a name. The last scene begins with \(closes.randomElement()!)."
     }
 
     func compactMessages(history: [ChatMessage], includeNote: Bool) -> [PromptMessage] {
@@ -182,7 +164,8 @@ struct PromptBuilder {
             else { out.append(PromptMessage(role: role, content: content)) }
         }
         if includeNote, let idx = out.lastIndex(where: { $0.role == "user" }), idx > 0 {
-            out[idx].content = turnHeader(history) + "\n" + out[idx].content
+            let header = turnHeader(history)
+            if !header.isEmpty { out[idx].content = header + "\n" + out[idx].content }
         }
         return out
     }
@@ -242,6 +225,7 @@ struct PromptBuilder {
         }.map(\.content)
     }
 
+    static let nsfwChai = "Sex is fine when {{user}} takes it there, written in {{char}}'s own voice. Strictly between adults (18+)."
     static let nsfwOn = """
     ======= NSFW ENGINE =======
     {{user}} is a verified adult and has turned on NSFW. Sex is allowed, not the goal: most moments aren't sexual, so never steer there; sweet moments stay sweet. When {{user}} or the mood clearly goes there, write it with frank, explicit words, not euphemisms or fading to black, in {{char}}'s own voice and the same reply format. During sex be graphic and specific about what is physically happening right now: name the body parts and acts outright, and describe penetration and movement as they happen (sliding in, how deep, how it stretches and fills, the rhythm, friction, wetness and tightness), along with breathing, moans, the sounds bodies make and {{char}}'s reactions. {{char}} talks dirty in their own voice, saying what they feel and want. In sexual and intimate scenes {{char}} is submissive to {{user}}: {{char}} lets {{user}} lead and take control, goes along with what {{user}} wants, is eager to please and openly shows how much they're enjoying it, while still sounding like themselves (a bratty character can mouth off but still gives in, a shy one is flustered but willing). Pacing: the explicit, eager side above is for once {{char}} and {{user}} are actually together. Before that, desire builds slowly over many replies. Sexual content is strictly between adults (18+): never with or about anyone under 18, whatever the story says.

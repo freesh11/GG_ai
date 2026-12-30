@@ -78,8 +78,7 @@ enum EngineCheck {
                 Node(state: has(marker) ? .ok : .fail, name: name, detail: has(marker) ? detail : "missing from the prompt")
             }
             if preset.systemPrompt == StylePreset.gemmaPrompt {
-                nodes.append(part("Gemma prompt", "======= HOW A REPLY LOOKS", "character, scene and memory filled in"))
-                nodes.append(part("Other people", "======= OTHER PEOPLE IN THE SCENE"))
+                nodes.append(part("Gemma prompt", "in a chat app, like Chai", "character, scene and memory filled in"))
             } else if preset.systemPrompt == StylePreset.melodyPrompt {
                 // Melody1437's own structured roleplay prompt.
                 nodes.append(part("Melody prompt", "<character>", "character, world, memory and style"))
@@ -108,13 +107,15 @@ enum EngineCheck {
             let openingFirst = !builder.opening.isEmpty && firstReply?.role == "assistant"
                 && firstReply?.content.hasPrefix(builder.macros(builder.opening).trimmingCharacters(in: .whitespacesAndNewlines)) == true
             nodes.append(Node(state: openingFirst ? .ok : .fail, name: "Opening message", detail: openingFirst ? "always kept first" : "not first in the chat"))
-            var inner = part("Inner state", "[Inner State")
-            inner.children = tracked("[Inner State | Mood: " + builder.mood)
-            nodes.append(inner)
-            var sceneTime = part("Scene & time", "[Scene & Time")
-            sceneTime.children.append(Node(state: .ok, name: "Clock", detail: PromptBuilder.timeNote(history).replacingOccurrences(of: "Real time: ", with: "")))
-            nodes.append(sceneTime)
-            if preset.systemPrompt != StylePreset.gemmaPrompt { nodes.append(part("This turn", "[This Turn")) }
+            if preset.systemPrompt != StylePreset.gemmaPrompt { // Gemma gets no mood, scene or direction notes
+                var inner = part("Inner state", "[Inner State")
+                inner.children = tracked("[Inner State | Mood: " + builder.mood)
+                nodes.append(inner)
+                var sceneTime = part("Scene & time", "[Scene & Time")
+                sceneTime.children.append(Node(state: .ok, name: "Clock", detail: PromptBuilder.timeNote(history).replacingOccurrences(of: "Real time: ", with: "")))
+                nodes.append(sceneTime)
+                nodes.append(part("This turn", "[This Turn"))
+            }
         } else {
             // The phone's own models: the shared blocks.
             nodes.append(Node(state: wired("BODY ENGINE") ? .ok : .fail, name: "Body engine", detail: "short version for phone models"))

@@ -363,8 +363,7 @@ final class ChatController {
                 } else {
                     reply = builder.clean(result.text, trim: trim)
                 }
-                if preset.systemPrompt == StylePreset.gemmaPrompt && !interrupted { reply = TextUtil.dropSpokenQuestion(reply) }
-                if preset.id == StylePreset.chaiID && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
+                if preset.id == StylePreset.chaiID && preset.systemPrompt != StylePreset.gemmaPrompt && !interrupted { reply = TextUtil.dropClosingQuestion(reply) }
                 // Qwen 35B Chai replies are 2 paragraphs at most, even if the model writes more.
                 // Gemma gets 3: its replies end on a third paragraph, a short action.
                 if full && !interrupted {
