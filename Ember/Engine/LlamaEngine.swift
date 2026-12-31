@@ -200,14 +200,20 @@ final class LlamaEngine: @unchecked Sendable {
 
     /// Gemma 4's turn format, which llama.cpp's built-in template list doesn't know (it would fall back to ChatML).
     /// Thinking off: the reply starts after an empty thought channel, as the model's own template does.
+    /// Thinking on (the system message asks with <|think|>): the thought is opened for the model, because this
+    /// tune otherwise closes it at once and writes its thinking into the reply.
     /// No <bos>: the server adds it when it reads the prompt.
+    static let thoughtOpen = "<|channel>thought\nWhere:"
     static func gemma4(_ messages: [PromptMessage], addAssistant: Bool) -> String {
         var out = ""
         for m in messages {
             let role = m.role == "assistant" ? "model" : m.role
             out += "<|turn>\(role)\n" + m.content.trimmingCharacters(in: .whitespacesAndNewlines) + "<turn|>\n"
         }
-        if addAssistant { out += "<|turn>model\n<|channel>thought\n<channel|>" }
+        if addAssistant {
+            let thinks = messages.first?.content.hasPrefix("<|think|>") == true
+            out += "<|turn>model\n" + (thinks ? thoughtOpen : "<|channel>thought\n<channel|>")
+        }
         return out
     }
 

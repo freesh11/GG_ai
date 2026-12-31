@@ -164,6 +164,7 @@ final class ChatController {
                 let sent = await fitHistory(chat.messages, builder: builder, prefill: "",
                                             maxTokens: 120, settings: settings.generation, engine: engine)
                 var msgs = await builder.build(history: sent, includeNote: false)
+                if !msgs.isEmpty { msgs[0].content = msgs[0].content.replacingOccurrences(of: "<|think|>\n", with: "") } // no thought: 100 tokens
                 let ask = builder.macros("Now write {{user}}'s next message in this roleplay, in first person as {{user}} (not {{char}}): what {{user}} says, and any actions in *asterisks*. Keep it short, 1–2 sentences, and fitting the scene. Write only {{user}}'s message, nothing else.")
                 if kind == .chatml || kind == .llama3 {
                     msgs.append(PromptMessage(role: "system", content: ask))
@@ -319,6 +320,7 @@ final class ChatController {
                 if pcModel.contains("rpbizkit") || pcModel.contains("irrlicht") {
                     params.temperature = 0.85; params.minP = 0.05; params.repeatPenalty = 1
                 }
+                if preset.systemPrompt == StylePreset.gemmaPrompt { params.maxTokens += 260 } // room for the hidden thought
                 params.stopStrings = (settings.generation.stopStrings.map(builder.macros) + builder.autoStops)
                     .filter { !$0.isEmpty }
 
@@ -332,9 +334,10 @@ final class ChatController {
                 ) { [weak self] text in
                     Task { @MainActor in
                         guard let self else { return }
-                        if self.status != nil { self.status = nil }
-                        guard stream else { return }
                         let shown = TextUtil.stripNotes(TextUtil.stripThink(text), streaming: true)
+                        let now: String? = shown.isEmpty && text.hasPrefix("<|channel>") ? "Thinking…" : nil
+                        if self.status != now { self.status = now }
+                        guard stream else { return }
                         if self.streamingText != shown { self.streamingText = shown }
                     }
                 }

@@ -109,7 +109,7 @@ struct PromptBuilder {
         let cardSys = card.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cardSys.isEmpty { sys += "\n\n" + cardSys.replacingOccurrences(of: "{{original}}", with: "") }
         // Kept from the app: the 18+ switch and adults-only rule (Gemma's prompt has its own slot for it).
-        return macros(gemma ? sys : sys + "\n\n" + (nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff))
+        return macros(gemma ? "<|think|>\n" + sys : sys + "\n\n" + (nsfw ? PromptBuilder.nsfwOn : PromptBuilder.nsfwOff))
     }
 
     /// The bracket lines at the top of the latest message (Qwen 35B layout).
@@ -516,6 +516,11 @@ struct PromptBuilder {
 
     func clean(_ raw: String, trim: Bool) -> String {
         var t = TextUtil.stripNotes(TextUtil.stripThink(raw))
+        // The prompt's thinking lines, if the model writes them into the reply too: saved, every later reply copies them.
+        if preset.systemPrompt == StylePreset.gemmaPrompt {
+            t = t.replacingOccurrences(of: #"(?m)^[ \t]*(Where|Hands|Senses|Mood|Thinking):.*\n?"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         // Drop a leading "Name:" the model sometimes adds.
         for prefix in ["\(card.name):", "\(card.name) :"] where t.trimmingCharacters(in: .whitespaces).hasPrefix(prefix) {
             t = String(t.trimmingCharacters(in: .whitespaces).dropFirst(prefix.count))

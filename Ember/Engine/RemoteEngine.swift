@@ -100,8 +100,14 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
             return n.contains("qwen3") || n.contains("-a3b") || t.contains("think")
         }
         let skipThinking = thinks ? "<think>\n\n</think>\n\n" : ""
+        var prompt = formatted + skipThinking
+        var thought = ""
+        if prompt.hasSuffix(LlamaEngine.thoughtOpen) {
+            if prefill.isEmpty { thought = LlamaEngine.thoughtOpen } // the server only sends what follows it
+            else { prompt = String(prompt.dropLast("\nWhere:".count)) + "\n<channel|>" } // continuing a reply: no new thought
+        }
         var body: [String: Any] = [
-            "prompt": formatted + skipThinking + prefill, "stream": true, "cache_prompt": true,
+            "prompt": prompt + prefill, "stream": true, "cache_prompt": true,
             "n_predict": params.maxTokens, "temperature": params.temperature,
             "top_k": params.topK, "top_p": params.topP, "min_p": params.minP,
             "repeat_penalty": params.repeatPenalty, "repeat_last_n": params.repeatLastN,
@@ -121,6 +127,7 @@ final class RemoteEngine: ChatEngine, @unchecked Sendable {
 
         final class Box: @unchecked Sendable { var text = ""; var reason = FinishReason.endOfTurn; var tokens = 0; var speed = 0.0; var timing = "" }
         let box = Box()
+        box.text = thought // stripThink hides it, live and in the finished reply
         let stream = Task {
             let (bytes, response) = try await URLSession.shared.bytes(for: req)
             try await self.check(response) { try await bytes.reduce(into: Data()) { $0.append($1) } }
