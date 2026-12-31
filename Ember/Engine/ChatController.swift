@@ -301,7 +301,7 @@ final class ChatController {
                 if StylePreset.isBig(preset.systemPrompt) { params.xtcProbability = 0.5 }
                 // The samplers the roleplay tunes' authors recommend.
                 let pcModel = (engine as? RemoteEngine)?.currentModel.lowercased() ?? ""
-                let tuned = pcModel.contains("styletune") || pcModel.contains("melody") || pcModel.contains("rpbizkit")
+                let tuned = pcModel.contains("styletune") || pcModel.contains("melody") || pcModel.contains("rpbizkit") || pcModel.contains("irrlicht")
                 if pcModel.contains("styletune") { params.temperature = 1.0 }
                 if pcModel.contains("melody") { params.temperature = 0.8 }
                 params.topK = settings.generation.topK
@@ -315,8 +315,8 @@ final class ChatController {
                 params.dryAllowedLength = settings.generation.dryAllowedLength
                 // Gemma writes odd words when pushed off repeated ones; DRY still stops copied phrases.
                 if preset.systemPrompt == StylePreset.gemmaPrompt { params.repeatPenalty = 1 }
-                // RPBizkit lists none of its own; these are its parent model's (Kitchoon V3.1).
-                if pcModel.contains("rpbizkit") {
+                // Neither lists its own; these are RPBizkit's parent model's (Kitchoon V3.1).
+                if pcModel.contains("rpbizkit") || pcModel.contains("irrlicht") {
                     params.temperature = 0.85; params.minP = 0.05; params.repeatPenalty = 1
                 }
                 params.stopStrings = (settings.generation.stopStrings.map(builder.macros) + builder.autoStops)

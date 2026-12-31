@@ -93,6 +93,10 @@ final class ModelManager: NSObject {
               file: "RPBizkit-Gemma4-v2-26B-A4B.i1-Q5_K_M.gguf",
               url: "https://huggingface.co/mradermacher/RPBizkit-Gemma4-v2-26B-A4B-i1-GGUF/resolve/main/RPBizkit-Gemma4-v2-26B-A4B.i1-Q5_K_M.gguf",
               sizeGB: 19.1, template: "", pcOnly: true),
+        .init(title: "Irrlicht Untied · Gemma 4 26B-A4B", note: "Computer only. A Gemma 4 roleplay merge praised for emotional nuance.",
+              file: "Gemma-4-Irrlicht-Untied-26B-A4B.i1-Q5_K_M.gguf",
+              url: "https://huggingface.co/mradermacher/Gemma-4-Irrlicht-Untied-26B-A4B-i1-GGUF/resolve/main/Gemma-4-Irrlicht-Untied-26B-A4B.i1-Q5_K_M.gguf",
+              sizeGB: 19.6, template: "", pcOnly: true),
     ]
 
     /// A model's name to show: its title in the list above, or the file name.
